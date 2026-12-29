@@ -1,8 +1,14 @@
 import { MAX_DB_INT, orderTotal, type PriceMode } from "@pedidos/shared";
 
 import { BusinessRuleError } from "../../common/errors.js";
-import type { Order } from "../domain/order.js";
-import type { CreateOrderStore, OrderProduct, OrderRepository } from "./order-repository.js";
+import { DuplicateIdempotencyKeyError, type Order } from "../domain/order.js";
+import { createOrderRequestHash } from "./create-order-request-hash.js";
+import type {
+  CreateOrderStore,
+  IdempotentOrder,
+  OrderProduct,
+  OrderRepository,
+} from "./order-repository.js";
 
 export interface CreateOrderInput {
   readonly customerId: number;
@@ -13,19 +19,50 @@ export interface CreateOrderInput {
   readonly items: ReadonlyArray<{ readonly productId: number; readonly quantity: number }>;
 }
 
+export interface CreateOrderResult {
+  readonly order: Order;
+  /** True when the key had already created this order: nothing was created now. */
+  readonly replayed: boolean;
+}
+
 /**
  * Creates an order priced on the server with the active price list. Validation, numbering and
  * insertion run in one transaction, so a rejected order never consumes a number.
+ *
+ * Idempotency: the client sends one key per order attempt. A key that already created an order
+ * with the same request returns that order (`replayed`) without creating anything or taking a
+ * number; the same key with another request is rejected (`IDEMPOTENCY_KEY_REUSED`). The lookup
+ * avoids the work for plain retries, and the unique key in the store arbitrates concurrent ones:
+ * the losing transaction rolls back (returning its number) and the winner is replayed.
  */
 export class CreateOrder {
   constructor(private readonly orders: OrderRepository) {}
 
-  async execute(input: CreateOrderInput): Promise<Order> {
+  async execute(input: CreateOrderInput, idempotencyKey: string): Promise<CreateOrderResult> {
     assertItems(input.items);
-    return this.orders.transaction((store) => this.create(store, input));
+    const requestHash = createOrderRequestHash(input);
+
+    const existing = await this.orders.findByIdempotencyKey(idempotencyKey);
+    if (existing) return replay(existing, requestHash);
+
+    try {
+      const order = await this.orders.transaction((store) =>
+        this.create(store, input, { idempotencyKey, requestHash }),
+      );
+      return { order, replayed: false };
+    } catch (error) {
+      if (!(error instanceof DuplicateIdempotencyKeyError)) throw error;
+      const winner = await this.orders.findByIdempotencyKey(idempotencyKey);
+      if (!winner) throw error;
+      return replay(winner, requestHash);
+    }
   }
 
-  private async create(store: CreateOrderStore, input: CreateOrderInput): Promise<Order> {
+  private async create(
+    store: CreateOrderStore,
+    input: CreateOrderInput,
+    idempotency: { readonly idempotencyKey: string; readonly requestHash: string },
+  ): Promise<Order> {
     const customer = await store.findCustomer(input.customerId);
     if (!customer || customer.archived) {
       throw new BusinessRuleError(
@@ -89,8 +126,20 @@ export class CreateOrder {
         lineTotalCents: line.lineTotalCents,
         sortOrder: line.sortOrder,
       })),
+      ...idempotency,
     });
   }
+}
+
+function replay(existing: IdempotentOrder, requestHash: string): CreateOrderResult {
+  if (existing.requestHash !== requestHash) {
+    throw new BusinessRuleError(
+      "IDEMPOTENCY_KEY_REUSED",
+      "The idempotency key was already used for a different order request",
+      { orderId: existing.order.id },
+    );
+  }
+  return { order: existing.order, replayed: true };
 }
 
 function assertItems(items: CreateOrderInput["items"]): void {

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
@@ -30,6 +32,15 @@ function setup() {
   return { orders, app: createApp(createTestDependencies({ orders })) };
 }
 
+/** `POST /orders` with an idempotency key (a fresh one unless given). */
+function postOrder(
+  app: ReturnType<typeof setup>["app"],
+  payload: object,
+  key: string = randomUUID(),
+) {
+  return request(app).post("/orders").set("Idempotency-Key", key).send(payload);
+}
+
 const body = {
   customerId: 7,
   paymentMethodId: CURRENT_ACCOUNT_PAYMENT_METHOD.id,
@@ -41,7 +52,7 @@ describe("POST /orders", () => {
   it("creates the order and answers 201 with the full order", async () => {
     const { app } = setup();
 
-    const response = await request(app).post("/orders").send(body);
+    const response = await postOrder(app, body);
 
     expect(response.status).toBe(201);
     expect(response.headers["location"]).toBe("/orders/1");
@@ -79,15 +90,13 @@ describe("POST /orders", () => {
   it("answers 400 with issue paths for an invalid body", async () => {
     const { app, orders } = setup();
 
-    const response = await request(app)
-      .post("/orders")
-      .send({
-        ...body,
-        items: [
-          { productId: 1, quantity: 0 },
-          { productId: 1, quantity: 1 },
-        ],
-      });
+    const response = await postOrder(app, {
+      ...body,
+      items: [
+        { productId: 1, quantity: 0 },
+        { productId: 1, quantity: 1 },
+      ],
+    });
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("VALIDATION_ERROR");
@@ -101,7 +110,7 @@ describe("POST /orders", () => {
   it("answers 400 when the body is missing", async () => {
     const { app } = setup();
 
-    const response = await request(app).post("/orders");
+    const response = await request(app).post("/orders").set("Idempotency-Key", randomUUID());
 
     expect(response.status).toBe(400);
     expect(response.body.error.code).toBe("VALIDATION_ERROR");
@@ -110,9 +119,7 @@ describe("POST /orders", () => {
   it("answers 422 when a product has no wholesale price", async () => {
     const { app } = setup();
 
-    const response = await request(app)
-      .post("/orders")
-      .send({ ...body, items: [{ productId: 2, quantity: 1 }] });
+    const response = await postOrder(app, { ...body, items: [{ productId: 2, quantity: 1 }] });
 
     expect(response.status).toBe(422);
     expect(response.body).toEqual({
@@ -125,11 +132,62 @@ describe("POST /orders", () => {
   });
 });
 
+describe("POST /orders idempotency", () => {
+  const key = "6f1c2a7e-3b4d-4c5e-8f60-718293a4b5c6";
+
+  it("answers 400 IDEMPOTENCY_KEY_REQUIRED without the header and creates nothing", async () => {
+    const { app, orders } = setup();
+
+    const response = await request(app).post("/orders").send(body);
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("IDEMPOTENCY_KEY_REQUIRED");
+    expect(orders.state.orders).toHaveLength(0);
+  });
+
+  it("answers 400 IDEMPOTENCY_KEY_INVALID when the key is not a UUID", async () => {
+    const { app, orders } = setup();
+
+    const response = await postOrder(app, body, "retry-1");
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe("IDEMPOTENCY_KEY_INVALID");
+    expect(orders.state.orders).toHaveLength(0);
+  });
+
+  it("replays a retry with 200, the same order and Idempotent-Replayed", async () => {
+    const { app, orders } = setup();
+    const created = await postOrder(app, body, key);
+
+    const retry = await postOrder(app, body, key);
+
+    expect(created.status).toBe(201);
+    expect(created.headers["idempotent-replayed"]).toBeUndefined();
+    expect(retry.status).toBe(200);
+    expect(retry.headers["idempotent-replayed"]).toBe("true");
+    expect(retry.headers["location"]).toBe(`/orders/${created.body.id}`);
+    expect(retry.body).toEqual(created.body);
+    expect(orders.state.orders).toHaveLength(1);
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
+
+  it("answers 422 IDEMPOTENCY_KEY_REUSED for the same key with another payload", async () => {
+    const { app, orders } = setup();
+    await postOrder(app, body, key);
+
+    const response = await postOrder(app, { ...body, observation: "Another order" }, key);
+
+    expect(response.status).toBe(422);
+    expect(response.body.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(orders.state.orders).toHaveLength(1);
+  });
+});
+
 describe("GET /orders", () => {
   it("lists order summaries newest first with the page", async () => {
     const { app } = setup();
-    await request(app).post("/orders").send(body);
-    await request(app).post("/orders").send(body);
+    await postOrder(app, body);
+    await postOrder(app, body);
 
     const response = await request(app).get("/orders").query({ limit: "1" });
 
@@ -166,7 +224,7 @@ describe("GET /orders", () => {
 describe("GET /orders/:id", () => {
   it("returns the full order", async () => {
     const { app } = setup();
-    const created = await request(app).post("/orders").send(body);
+    const created = await postOrder(app, body);
 
     const response = await request(app).get(`/orders/${created.body.id}`);
 

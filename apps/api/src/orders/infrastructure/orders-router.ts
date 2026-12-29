@@ -1,6 +1,9 @@
 import { Router } from "express";
 import {
   createOrderRequestSchema,
+  IDEMPOTENCY_KEY_HEADER,
+  idempotencyKeySchema,
+  IDEMPOTENT_REPLAYED_HEADER,
   idParamsSchema,
   listOrdersQuerySchema,
   type OrderListResponse,
@@ -8,6 +11,7 @@ import {
   type OrderSummaryResponse,
 } from "@pedidos/shared";
 
+import { BadRequestError } from "../../common/errors.js";
 import { parseRequest } from "../../common/http/validation.js";
 import type { CreateOrder } from "../application/create-order.js";
 import type { GetOrder, ListOrders } from "../application/read-orders.js";
@@ -22,10 +26,15 @@ export interface OrderUseCases {
 export function ordersRouter({ createOrder, listOrders, getOrder }: OrderUseCases): Router {
   const router = Router();
 
+  // 201 when the order was created now; 200 + `Idempotent-Replayed: true` when the key had
+  // already created it (a retry), with the same body either way.
   router.post("/", async (req, res) => {
+    const idempotencyKey = parseIdempotencyKey(req.get(IDEMPOTENCY_KEY_HEADER));
     const input = parseRequest(createOrderRequestSchema, req.body);
-    const order = await createOrder.execute(input);
-    res.status(201).location(`/orders/${order.id}`).json(toOrderResponse(order));
+    const { order, replayed } = await createOrder.execute(input, idempotencyKey);
+    if (replayed) res.status(200).set(IDEMPOTENT_REPLAYED_HEADER, "true");
+    else res.status(201);
+    res.location(`/orders/${order.id}`).json(toOrderResponse(order));
   });
 
   router.get("/", async (req, res) => {
@@ -41,6 +50,27 @@ export function ordersRouter({ createOrder, listOrders, getOrder }: OrderUseCase
   });
 
   return router;
+}
+
+/**
+ * The key is required: the web app is the only client and always sends one, and an order without
+ * a key could be duplicated by a retry.
+ */
+function parseIdempotencyKey(header: string | undefined): string {
+  if (header === undefined || header.trim() === "") {
+    throw new BadRequestError(
+      "IDEMPOTENCY_KEY_REQUIRED",
+      `The ${IDEMPOTENCY_KEY_HEADER} header is required`,
+    );
+  }
+  const key = idempotencyKeySchema.safeParse(header.trim());
+  if (!key.success) {
+    throw new BadRequestError(
+      "IDEMPOTENCY_KEY_INVALID",
+      `The ${IDEMPOTENCY_KEY_HEADER} header must be a UUID`,
+    );
+  }
+  return key.data.toLowerCase();
 }
 
 function toSummaryResponse(order: OrderSummary): OrderSummaryResponse {

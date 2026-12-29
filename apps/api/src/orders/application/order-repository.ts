@@ -39,7 +39,15 @@ export interface CreateOrderStore {
    * locked until the transaction ends, and a rollback gives the number back.
    */
   reserveOrderNumber(): Promise<ReservedOrderNumber>;
+  /** Throws `DuplicateIdempotencyKeyError` when another order already holds the key. */
   insert(order: NewOrder): Promise<Order>;
+}
+
+/** An order found by its idempotency key, with the hash of the request that created it. */
+export interface IdempotentOrder {
+  readonly order: Order;
+  /** Null only for rows written without a hash, which never match a retry. */
+  readonly requestHash: string | null;
 }
 
 export interface OrderPage {
@@ -53,4 +61,6 @@ export interface OrderRepository {
   /** Orders newest first (issue date, then number, descending). */
   list(page: OrderPage): Promise<OrderSummary[]>;
   findById(id: number): Promise<Order | null>;
+  /** The committed order created with `idempotencyKey`, if any. */
+  findByIdempotencyKey(idempotencyKey: string): Promise<IdempotentOrder | null>;
 }

@@ -45,6 +45,15 @@ export const createOrderRequestSchema = z.object({
     }),
 });
 
+/**
+ * Request header of `POST /orders`: a client-generated UUID, one per order attempt and reused for
+ * every retry of that attempt, so a retry never creates a second order.
+ */
+export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+/** Response header of `POST /orders`, `"true"` when the key had already created the order. */
+export const IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
+export const idempotencyKeySchema = z.uuid();
+
 const queryInteger = z.string().regex(/^\d+$/, "Expected a non-negative integer").transform(Number);
 
 /** `GET /orders?limit=&offset=`: newest first, `limit` 1..200 (default 50). */

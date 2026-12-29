@@ -1,7 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
 import type { ErrorResponse } from "@pedidos/shared";
 
-import { BusinessRuleError, NotFoundError, ValidationError } from "../errors.js";
+import { BadRequestError, BusinessRuleError, NotFoundError, ValidationError } from "../errors.js";
 
 /** Answers 404 for any request no router handled. */
 export const notFoundHandler: RequestHandler = (req, res) => {
@@ -19,6 +19,8 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
   }
   if (error instanceof ValidationError) {
     sendError(res, 400, error.code, error.message, error.issues);
+  } else if (error instanceof BadRequestError) {
+    sendError(res, 400, error.code, error.message);
   } else if (error instanceof NotFoundError) {
     sendError(res, 404, error.code, error.message);
   } else if (error instanceof BusinessRuleError) {

@@ -106,6 +106,20 @@ cash surcharge), takes the next number from `business_profile.nextOrderNumber` w
 `UPDATE ... RETURNING` (the row lock serializes concurrent orders; a rejected order keeps its
 number) and stores customer and product snapshots.
 
+`POST /orders` is idempotent and requires an `Idempotency-Key` header (a UUID; 400
+`IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID` otherwise, since the web app is its only
+client). The key and a SHA-256 of the canonical request (field order irrelevant; item order and
+the trimmed observation count) are stored on the order (`orders.idempotencyKey` is unique):
+
+- new key: the order is created, 201;
+- same key and same request (a retry): nothing is created and no number is taken; 200 with the
+  stored order and `Idempotent-Replayed: true`;
+- same key with a different request: 422 `IDEMPOTENCY_KEY_REUSED`, nothing is created.
+
+The key is looked up before any work; concurrent requests with the same key are settled by the
+unique index: the losing transaction fails on insert and rolls back (returning its reserved
+number), then the request answers with the winner (200) or 422 if its request differs.
+
 Errors always use `{ "error": { "code", "message", "details"? } }`: 400 for invalid input
 (`VALIDATION_ERROR`, `INVALID_JSON`), 404 for unknown resources, 422 for business rule
 violations and 500 (`INTERNAL_ERROR`, no internals) for anything else. Request and response
