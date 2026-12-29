@@ -41,7 +41,7 @@ Out of scope: CRUD screens, filters, status management, auth.
 ## Tasks
 
 - [x] T1 Scaffold monorepo (pnpm, TS, ESLint/Prettier, Vitest, docker-compose Postgres, CI)
-- [ ] T2 Pricing domain in `packages/shared/src/pricing` (TDD with receipt 3260 cases)
+- [x] T2 Pricing domain in `packages/shared/src/pricing` (TDD with receipt 3260 cases)
 - [ ] T3 Prisma schema + initial migration
 - [ ] T4 Seed data (customers, localities, categories, products, price list, payment methods, business profile)
 - [ ] T5 API endpoints + integration tests
@@ -50,9 +50,10 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 ## Progress / evidence
 
-| Task | Route                                            | Commit                                           | Checks                                                                                                            | Review  |
-| ---- | ------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------- |
-| T1   | delegated (writer trigger: 2+ non-trivial files) | this commit (`chore: scaffold pnpm monorepo...`) | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass | pending |
+| Task | Route                                            | Commit                                              | Checks                                                                                                                                                                              | Review  |
+| ---- | ------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| T1   | delegated (writer trigger: 2+ non-trivial files) | a947042                                             | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass                                                                   | pending |
+| T2   | delegated (writer trigger: 2+ non-trivial files) | this commit (`feat(shared): add pricing domain...`) | RED: 28/28 pricing tests failed against throwing stubs; GREEN: 28/28 pass; install --frozen-lockfile, lint, typecheck, test (30 tests), build, `docker compose config -q`: all pass | pending |
 
 ## Open assumptions
 
@@ -61,4 +62,4 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 ## Next step
 
-T2 pricing domain (TDD) in `packages/shared/src/pricing`.
+T3 Prisma schema + initial migration.
