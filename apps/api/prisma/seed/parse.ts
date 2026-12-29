@@ -104,7 +104,7 @@ export function parsePesosToCents(raw: string): number | null {
 
 const KNOWN_LOCALITY_CODES = new Set<string>(LOCALITIES.map((locality) => locality.shortCode));
 
-/** Maps a spreadsheet city code (BQRAS, RCIA, VILELAS) to a known locality code, else null. */
+/** Maps a spreadsheet city code (BQRAS, RCIA, VILELAS, MBELEN) to a known locality code, else null. */
 export function resolveLocalityCode(code: string): LocalityCode | null {
   const normalized = code.trim().toUpperCase();
   return KNOWN_LOCALITY_CODES.has(normalized) ? (normalized as LocalityCode) : null;

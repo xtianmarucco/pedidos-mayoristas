@@ -60,7 +60,7 @@ describe("parsePesosToCents", () => {
 });
 
 describe("resolveLocalityCode", () => {
-  it.each(["BQRAS", "RCIA", "VILELAS", " rcia "])("accepts the known code %j", (code) => {
+  it.each(["BQRAS", "RCIA", "VILELAS", "MBELEN", " rcia "])("accepts the known code %j", (code) => {
     expect(resolveLocalityCode(code)).toBe(code.trim().toUpperCase());
   });
 

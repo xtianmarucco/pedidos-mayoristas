@@ -57,7 +57,8 @@ export async function loadSeedData(): Promise<SeedData> {
  * customer name + address, business profile id 1), so running it again creates nothing new.
  *
  * Re-runs refresh reference and price data but never touch what the app owns afterwards: the
- * business profile keeps its `nextOrderNumber`, and existing customers are left as they are.
+ * business profile keeps its `nextOrderNumber`, and existing customers are left as they are
+ * (only a missing locality is backfilled).
  */
 export async function seedDatabase(prisma: PrismaClient, data: SeedData): Promise<SeedSummary> {
   return prisma.$transaction(
@@ -179,12 +180,18 @@ async function seedCustomers(
 ): Promise<{ customersCreated: number; customersExisting: number }> {
   let customersCreated = 0;
   for (const { name, address, phone, localityCode } of rows) {
+    const localityId = localityCode === null ? null : (localityIds.get(localityCode) ?? null);
     const existing = await tx.customer.findFirst({
       where: { name, address },
-      select: { id: true },
+      select: { id: true, localityId: true },
     });
-    if (existing) continue;
-    const localityId = localityCode === null ? null : (localityIds.get(localityCode) ?? null);
+    if (existing) {
+      // Backfill a locality added after the customer was seeded; never overwrite one already set.
+      if (existing.localityId === null && localityId !== null) {
+        await tx.customer.update({ where: { id: existing.id }, data: { localityId } });
+      }
+      continue;
+    }
     await tx.customer.create({ data: { name, address, phone, localityId } });
     customersCreated++;
   }
