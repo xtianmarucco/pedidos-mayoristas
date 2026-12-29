@@ -1,5 +1,8 @@
 import express, { type Express } from "express";
 
+import type { BusinessProfileRepository } from "./business-profile/application/business-profile-repository.js";
+import { GetBusinessProfile } from "./business-profile/application/get-business-profile.js";
+import { businessProfileRouter } from "./business-profile/infrastructure/business-profile-router.js";
 import { errorHandler, notFoundHandler } from "./common/http/error-handler.js";
 import type { CustomerRepository } from "./customers/application/customer-repository.js";
 import { SearchCustomers } from "./customers/application/search-customers.js";
@@ -17,6 +20,7 @@ import { productsRouter } from "./products/infrastructure/products-router.js";
 
 /** Driven ports the application needs; `composition.ts` provides the Prisma implementations. */
 export interface AppDependencies {
+  readonly businessProfile: BusinessProfileRepository;
   readonly customers: CustomerRepository;
   readonly products: ProductCatalogRepository;
   readonly paymentMethods: PaymentMethodRepository;
@@ -37,6 +41,7 @@ export function createApp(deps: AppDependencies): Express {
     res.json({ status: "ok" });
   });
 
+  app.use("/business-profile", businessProfileRouter(new GetBusinessProfile(deps.businessProfile)));
   app.use("/customers", customersRouter(new SearchCustomers(deps.customers)));
   app.use("/products", productsRouter(new ListProducts(deps.products)));
   app.use("/payment-methods", paymentMethodsRouter(new ListPaymentMethods(deps.paymentMethods)));
