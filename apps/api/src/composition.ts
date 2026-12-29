@@ -1,6 +1,7 @@
 import type { AppDependencies } from "./app.js";
 import { PrismaCustomerRepository } from "./customers/infrastructure/prisma-customer-repository.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { PrismaOrderRepository } from "./orders/infrastructure/prisma-order-repository.js";
 import { PrismaPaymentMethodRepository } from "./payment-methods/infrastructure/prisma-payment-method-repository.js";
 import { PrismaProductCatalogRepository } from "./products/infrastructure/prisma-product-catalog-repository.js";
 
@@ -10,5 +11,6 @@ export function createPrismaDependencies(prisma: PrismaClient): AppDependencies 
     customers: new PrismaCustomerRepository(prisma),
     products: new PrismaProductCatalogRepository(prisma),
     paymentMethods: new PrismaPaymentMethodRepository(prisma),
+    orders: new PrismaOrderRepository(prisma),
   };
 }

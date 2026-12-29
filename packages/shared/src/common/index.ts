@@ -1,6 +1,7 @@
 export {
   errorResponseSchema,
   idParamSchema,
+  idParamsSchema,
   idSchema,
   MAX_DB_INT,
   priceModeSchema,

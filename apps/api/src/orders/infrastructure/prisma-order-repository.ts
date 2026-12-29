@@ -1,0 +1,160 @@
+import type { Prisma, PrismaClient } from "../../generated/prisma/client.js";
+import type {
+  CreateOrderStore,
+  OrderCustomer,
+  OrderPage,
+  OrderProduct,
+  OrderRepository,
+  ReservedOrderNumber,
+} from "../application/order-repository.js";
+import type { NewOrder, Order, OrderSummary } from "../domain/order.js";
+
+/** The business profile is a single row (CHECK `business_profile_singleton_check`). */
+const BUSINESS_PROFILE_ID = 1;
+
+const paymentMethodSelect = { select: { id: true, code: true, name: true } } as const;
+
+const summarySelect = {
+  id: true,
+  number: true,
+  issuedAt: true,
+  customerName: true,
+  paymentMethod: paymentMethodSelect,
+  priceMode: true,
+  totalCents: true,
+  fulfillmentStatus: true,
+  paymentStatus: true,
+} satisfies Prisma.OrderSelect;
+
+const orderSelect = {
+  ...summarySelect,
+  customerId: true,
+  customerAddress: true,
+  localityName: true,
+  postalCode: true,
+  priceListId: true,
+  observation: true,
+  items: {
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      productId: true,
+      productCode: true,
+      productName: true,
+      quantity: true,
+      listUnitPriceCents: true,
+      unitPriceCents: true,
+      lineTotalCents: true,
+    },
+  },
+} satisfies Prisma.OrderSelect;
+
+export class PrismaOrderRepository implements OrderRepository {
+  constructor(private readonly prisma: PrismaClient) {}
+
+  transaction<T>(work: (store: CreateOrderStore) => Promise<T>): Promise<T> {
+    // Concurrent creations queue on the business profile row lock, so allow some waiting.
+    return this.prisma.$transaction((tx) => work(new PrismaCreateOrderStore(tx)), {
+      maxWait: 10_000,
+      timeout: 15_000,
+    });
+  }
+
+  list({ limit, offset }: OrderPage): Promise<OrderSummary[]> {
+    return this.prisma.order.findMany({
+      orderBy: [{ issuedAt: "desc" }, { number: "desc" }],
+      skip: offset,
+      take: limit,
+      select: summarySelect,
+    });
+  }
+
+  findById(id: number): Promise<Order | null> {
+    return this.prisma.order.findUnique({ where: { id }, select: orderSelect });
+  }
+}
+
+class PrismaCreateOrderStore implements CreateOrderStore {
+  constructor(private readonly tx: Prisma.TransactionClient) {}
+
+  async findCustomer(id: number): Promise<OrderCustomer | null> {
+    const customer = await this.tx.customer.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        address: true,
+        archivedAt: true,
+        locality: { select: { name: true, postalCode: true } },
+      },
+    });
+    if (!customer) return null;
+    return {
+      id: customer.id,
+      name: customer.name,
+      address: customer.address,
+      localityName: customer.locality?.name ?? null,
+      postalCode: customer.locality?.postalCode ?? null,
+      archived: customer.archivedAt !== null,
+    };
+  }
+
+  findPaymentMethod(id: number) {
+    return this.tx.paymentMethod.findUnique({
+      where: { id },
+      select: { id: true, code: true, name: true, defaultPriceMode: true },
+    });
+  }
+
+  async findActivePriceListId(): Promise<number | null> {
+    const priceList = await this.tx.priceList.findFirst({
+      where: { isActive: true },
+      orderBy: [{ validFrom: "desc" }, { id: "desc" }],
+      select: { id: true },
+    });
+    return priceList?.id ?? null;
+  }
+
+  async findProducts(ids: ReadonlyArray<number>, priceListId: number): Promise<OrderProduct[]> {
+    const products = await this.tx.product.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        archivedAt: true,
+        priceListItems: { where: { priceListId }, select: { wholesalePriceCents: true } },
+      },
+    });
+    return products.map((product) => ({
+      id: product.id,
+      code: product.code,
+      name: product.name,
+      archived: product.archivedAt !== null,
+      wholesalePriceCents: product.priceListItems[0]?.wholesalePriceCents ?? null,
+    }));
+  }
+
+  /**
+   * One `UPDATE ... SET "nextOrderNumber" = "nextOrderNumber" + 1 ... RETURNING`: the increment
+   * is computed by PostgreSQL on the latest committed value and the row stays locked until the
+   * transaction ends, so concurrent orders get distinct, consecutive numbers and a rollback
+   * releases the number.
+   */
+  async reserveOrderNumber(): Promise<ReservedOrderNumber> {
+    const profile = await this.tx.businessProfile.update({
+      where: { id: BUSINESS_PROFILE_ID },
+      data: { nextOrderNumber: { increment: 1 } },
+      select: { nextOrderNumber: true, cashSurchargeBps: true },
+    });
+    return { number: profile.nextOrderNumber - 1, cashSurchargeBps: profile.cashSurchargeBps };
+  }
+
+  insert(order: NewOrder): Promise<Order> {
+    const { items, ...fields } = order;
+    return this.tx.order.create({
+      data: { ...fields, items: { create: [...items] } },
+      select: orderSelect,
+    });
+  }
+}
