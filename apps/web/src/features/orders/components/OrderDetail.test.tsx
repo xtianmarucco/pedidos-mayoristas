@@ -1,5 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { order } from "../../../test/fixtures";
 import { OrderDetail } from "./OrderDetail";
@@ -27,9 +27,30 @@ describe("OrderDetail", () => {
     expect(screen.getByTestId("order-total")).toHaveTextContent("$40.000,00");
   });
 
-  it("keeps the PDF download disabled until receipts are available", () => {
-    render(<OrderDetail order={order} />);
+  it("asks to download the receipt PDF", () => {
+    const onDownloadReceipt = vi.fn();
+    render(<OrderDetail order={order} onDownloadReceipt={onDownloadReceipt} />);
 
-    expect(screen.getByRole("button", { name: /Descargar PDF/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF" }));
+
+    expect(onDownloadReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a busy download button while the PDF is generated", () => {
+    render(<OrderDetail order={order} onDownloadReceipt={vi.fn()} downloadingReceipt />);
+
+    expect(screen.getByRole("button", { name: "Generando PDF…" })).toBeDisabled();
+  });
+
+  it("shows the receipt error", () => {
+    render(
+      <OrderDetail
+        order={order}
+        onDownloadReceipt={vi.fn()}
+        receiptError="No se pudo generar el recibo PDF."
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("No se pudo generar el recibo PDF.");
   });
 });

@@ -92,6 +92,7 @@ calls `/api/...` and the Vite dev server proxies it to the API with the `/api` p
 | `GET /customers?q=`          | Non-archived customers matching `q` (name or address), max 50              |
 | `GET /products`              | Non-archived products with the active price list prices                    |
 | `GET /payment-methods`       | Payment methods with their default price mode                              |
+| `GET /business-profile`      | Business name, address and logo URL printed on the receipt header          |
 | `POST /orders`               | Creates an order priced on the server (see below); 201 with the full order |
 | `GET /orders?limit=&offset=` | Order summaries, newest first (`limit` 1..200, default 50)                 |
 | `GET /orders/:id`            | Full order with its lines and payment method                               |
@@ -110,9 +111,9 @@ Errors always use `{ "error": { "code", "message", "details"? } }`: 400 for inva
 violations and 500 (`INTERNAL_ERROR`, no internals) for anything else. Request and response
 schemas live in `packages/shared` (zod) so the web app can reuse them.
 
-Each feature (`customers`, `products`, `payment-methods`, `orders`) follows a hexagonal layout:
-`domain` (types and rules), `application` (use cases and the ports they need) and
-`infrastructure` (Prisma repositories and Express routers). `src/composition.ts` wires the Prisma
+Each feature (`business-profile`, `customers`, `products`, `payment-methods`, `orders`) follows
+a hexagonal layout: `domain` (types and rules), `application` (use cases and the ports they need)
+and `infrastructure` (Prisma repositories and Express routers). `src/composition.ts` wires the Prisma
 adapters; `createApp(deps)` takes the ports so tests can pass in-memory fakes.
 
 `pnpm --filter @pedidos/api dev` and `start` load `apps/api/.env` when it exists
@@ -139,15 +140,15 @@ adapters; `createApp(deps)` takes the ports so tests can pass in-memory fakes.
 `pnpm --filter @pedidos/web dev` serves the app on `http://localhost:5173` (start the API too).
 UI copy is in Spanish; code is in English.
 
-| Route         | Screen                                                                     |
-| ------------- | -------------------------------------------------------------------------- |
-| `/`           | Redirects to `/orders/new`                                                 |
-| `/orders/new` | Order builder in three steps: Cliente → Productos → Resumen                |
-| `/orders`     | Orders, newest first                                                       |
-| `/orders/:id` | Order detail (customer snapshot, lines, total); PDF download arrives in T7 |
+| Route         | Screen                                                             |
+| ------------- | ------------------------------------------------------------------ |
+| `/`           | Redirects to `/orders/new`                                         |
+| `/orders/new` | Order builder in three steps: Cliente → Productos → Resumen        |
+| `/orders`     | Orders, newest first, with a receipt PDF download per row          |
+| `/orders/:id` | Order detail (customer snapshot, lines, total) and "Descargar PDF" |
 
-Layout (`apps/web/src`): `features/{orders,customers,products,payment-methods}` hold each
-feature's API calls, presentational components and containers (pages own data fetching and
+Layout (`apps/web/src`): `features/{orders,customers,products,payment-methods,business-profile}`
+hold each feature's API calls, presentational components and containers (pages own data fetching and
 state; components are pure props → UI); `shared/{api,ui,format,hooks}` hold the typed API client,
 atomic UI pieces and formatters; `app/` holds the shell.
 
@@ -165,3 +166,13 @@ atomic UI pieces and formatters; `app/` holds the shell.
 - **Totals** shown before confirming are a preview computed with `orderTotal` from
   `@pedidos/shared` (10% surcharge); the API prices the order again and is the source of truth.
 - Money is formatted like the paper receipt (`$432.900,00`, `shared/format/money.ts`).
+- **Receipt PDF** (`features/orders/receipt`): `ReceiptDocument` is a pure
+  `@react-pdf/renderer` document reproducing paper receipt No. 3260 (A4), fed by
+  `toReceiptViewModel`, which only reads the order's issue-time snapshots, dates the receipt in
+  Argentina time (`America/Argentina/Buenos_Aires`) and prints the unit prices actually charged.
+  `downloadReceipt` loads the renderer with a dynamic `import()` on the first click, so the
+  ~1.3 MB PDF chunk stays out of the main bundle, and saves `recibo-<number>.pdf`. The bundled
+  logo (`receipt/assets/grido-logo.png`) falls back to a text header when it cannot be fetched.
+  Long orders continue on further pages with the column headers repeated; TOTAL closes the last
+  page. The business profile is fetched once per session. To preview the layout:
+  `RECEIPT_PREVIEW_PATH=/abs/path/receipt.pdf pnpm --filter @pedidos/web exec vitest run ReceiptDocument`.

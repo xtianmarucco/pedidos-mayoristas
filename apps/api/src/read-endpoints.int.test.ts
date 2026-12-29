@@ -81,4 +81,15 @@ describe.skipIf(!databaseUrl)("read endpoints (seeded database)", () => {
       expect.objectContaining({ code: "CARD", defaultPriceMode: "LIST" }),
     ]);
   });
+
+  it("returns the business profile for the receipt header without internal settings", async () => {
+    const response = await request(app).get("/business-profile");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      name: "GRIDO BARRANQUERAS",
+      address: "AV CASTELLI 4140",
+      logoUrl: null,
+    });
+  });
 });

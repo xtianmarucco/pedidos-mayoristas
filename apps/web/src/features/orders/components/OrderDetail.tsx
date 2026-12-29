@@ -1,6 +1,7 @@
 import type { OrderResponse } from "@pedidos/shared";
 
 import { formatDateTime } from "../../../shared/format/date";
+import { Alert } from "../../../shared/ui/Alert";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Card } from "../../../shared/ui/Card";
@@ -9,9 +10,18 @@ import { OrderLinesTable } from "./OrderLinesTable";
 
 interface OrderDetailProps {
   readonly order: OrderResponse;
+  /** Generates and saves the receipt PDF; the button is disabled without it. */
+  readonly onDownloadReceipt?: () => void;
+  readonly downloadingReceipt?: boolean;
+  readonly receiptError?: string | null;
 }
 
-export function OrderDetail({ order }: OrderDetailProps) {
+export function OrderDetail({
+  order,
+  onDownloadReceipt,
+  downloadingReceipt = false,
+  receiptError = null,
+}: OrderDetailProps) {
   const locality = [order.localityName, order.postalCode].filter(Boolean).join(" ");
   return (
     <div className="space-y-4">
@@ -20,11 +30,17 @@ export function OrderDetail({ order }: OrderDetailProps) {
           <h1 className="text-2xl font-semibold">Pedido N° {order.number}</h1>
           <p className="text-sm text-slate-500">{formatDateTime(order.issuedAt)}</p>
         </div>
-        {/* T7: the receipt PDF download replaces this disabled placeholder. */}
-        <Button variant="secondary" disabled title="Disponible próximamente">
-          Descargar PDF
+        <Button
+          variant="secondary"
+          onClick={onDownloadReceipt}
+          disabled={!onDownloadReceipt || downloadingReceipt}
+          aria-busy={downloadingReceipt}
+        >
+          {downloadingReceipt ? "Generando PDF…" : "Descargar PDF"}
         </Button>
       </header>
+
+      {receiptError ? <Alert>{receiptError}</Alert> : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>

@@ -3,6 +3,8 @@
  * production build (`tsconfig.build.json`).
  */
 import type { AppDependencies } from "../app.js";
+import type { BusinessProfileRepository } from "../business-profile/application/business-profile-repository.js";
+import type { BusinessProfile } from "../business-profile/domain/business-profile.js";
 import type {
   CustomerRepository,
   CustomerSearch,
@@ -21,6 +23,20 @@ import type {
   ReservedOrderNumber,
 } from "../orders/application/order-repository.js";
 import type { NewOrder, Order, OrderSummary } from "../orders/domain/order.js";
+
+export const GRIDO_BARRANQUERAS: BusinessProfile = {
+  name: "GRIDO BARRANQUERAS",
+  address: "AV CASTELLI 4140",
+  logoUrl: null,
+};
+
+export class InMemoryBusinessProfileRepository implements BusinessProfileRepository {
+  constructor(private readonly profile: BusinessProfile | null = GRIDO_BARRANQUERAS) {}
+
+  async find(): Promise<BusinessProfile | null> {
+    return this.profile;
+  }
+}
 
 export class InMemoryCustomerRepository implements CustomerRepository {
   readonly searches: CustomerSearch[] = [];
@@ -195,6 +211,7 @@ export function createTestDependencies(overrides: Partial<AppDependencies> = {})
   -readonly [K in keyof AppDependencies]: AppDependencies[K];
 } {
   return {
+    businessProfile: new InMemoryBusinessProfileRepository(),
     customers: new InMemoryCustomerRepository(),
     products: new InMemoryProductCatalogRepository(),
     paymentMethods: new InMemoryPaymentMethodRepository(),
