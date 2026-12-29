@@ -179,12 +179,15 @@ atomic UI pieces and formatters; `app/` holds the shell.
   otherwise.
 - **Safe retries** (`features/orders/model/submission-attempt.ts`): "Confirmar pedido" sends an
   `Idempotency-Key` (v4 UUID, with a `getRandomValues` fallback for plain-http LAN access). The
-  key is bound to the exact request body: confirming the same body again (after a network error
-  or a 5xx, shown as "No pudimos confirmar si el pedido se guardó. Reintentá: no se va a
-  duplicar.") reuses it, so the API replays the saved order instead of numbering a new one; any
+  key is bound to the exact request body: confirming the same body again (after any failure that
+  may have saved the order, shown as "No pudimos confirmar si el pedido se guardó. Reintentá: no
+  se va a duplicar.") reuses it, so the API replays the saved order instead of numbering a new one; any
   change to customer, items, payment method, price mode or observation gets a new key, and so
   does the next confirmation after a 422 `IDEMPOTENCY_KEY_REUSED`. 201 and 200 both open the
-  order detail.
+  order detail. Only a 4xx carrying the API error envelope (400 validation, 404, 422 business
+  rules) proves nothing was saved and shows its specific message; network errors, every 5xx,
+  non-envelope HTTP errors from proxies or gateways, a 2xx whose body fails validation, aborts,
+  timeouts and unexpected errors are "maybe saved" (table in `isUnknownOutcome`).
 - **Totals** shown before confirming are a preview computed with `orderTotal` from
   `@pedidos/shared` (10% surcharge); the API prices the order again and is the source of truth.
 - Money is formatted like the paper receipt (`$432.900,00`, `shared/format/money.ts`).

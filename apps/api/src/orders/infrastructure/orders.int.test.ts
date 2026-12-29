@@ -81,7 +81,9 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   });
 
   // Deletes only orders this suite created (explicit id list, never an undefined filter) and
-  // restores the order counter only when it was read.
+  // restores the order counter only when it was read and nobody else took a number meanwhile (the
+  // suite can run while someone creates real orders through the running app): rewinding past such
+  // an order would hand its number out again.
   afterAll(async () => {
     if (!prisma) return;
     try {
@@ -89,10 +91,19 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
         await prisma.order.deleteMany({ where: { id: { in: [...createdOrderIds] } } });
       }
       if (initialNextOrderNumber !== undefined) {
-        await prisma.businessProfile.update({
-          where: { id: 1 },
-          data: { nextOrderNumber: initialNextOrderNumber },
+        const numberedMeanwhile = await prisma.order.count({
+          where: { number: { gte: initialNextOrderNumber } },
         });
+        if (numberedMeanwhile === 0) {
+          await prisma.businessProfile.update({
+            where: { id: 1 },
+            data: { nextOrderNumber: initialNextOrderNumber },
+          });
+        } else {
+          console.warn(
+            `Order counter not restored to ${initialNextOrderNumber}: ${numberedMeanwhile} other order(s) were numbered during the run`,
+          );
+        }
       }
     } finally {
       await prisma.$disconnect();

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,15 +21,20 @@ const apiRoutes = [
 ];
 
 function renderAt(path: string) {
-  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 beforeEach(() => {
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: vi.fn(() => "blob:x"),
-    revokeObjectURL: vi.fn(),
-  });
+  // A subclass keeps `new URL()` working for the router while faking the blob URL statics.
+  vi.stubGlobal(
+    "URL",
+    Object.assign(class extends URL {}, {
+      createObjectURL: vi.fn(() => "blob:x"),
+      revokeObjectURL: vi.fn(),
+    }),
+  );
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 });
 
@@ -64,6 +69,21 @@ describe("receipt download", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No se pudo generar el recibo PDF. Intentá de nuevo.",
     );
+  });
+
+  it("does not show the previous order's download error after navigating to another order", async () => {
+    const otherOrder = { ...order, id: 2, number: 3262 };
+    stubApi([...apiRoutes, { path: "/orders/2", body: otherOrder }]);
+    vi.mocked(renderReceiptPdf).mockRejectedValueOnce(new Error("boom"));
+    const router = renderAt("/orders/1");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Descargar PDF" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el recibo PDF.");
+
+    await act(() => router.navigate("/orders/2"));
+
+    expect((await screen.findAllByText(/3262/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("explains a missing business profile", async () => {
