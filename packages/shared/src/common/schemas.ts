@@ -15,6 +15,9 @@ export const idParamSchema = z
   .transform(Number)
   .pipe(idSchema);
 
+/** Route params with a numeric `:id`. */
+export const idParamsSchema = z.object({ id: idParamSchema });
+
 export const priceModeSchema = z.enum(["LIST", "CASH"]) satisfies z.ZodType<PriceMode>;
 
 /** Body of every API error response. `details` lists validation issues when present. */

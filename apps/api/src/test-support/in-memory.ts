@@ -12,6 +12,15 @@ import type { PaymentMethodRepository } from "../payment-methods/application/pay
 import type { PaymentMethod } from "../payment-methods/domain/payment-method.js";
 import type { ProductCatalogRepository } from "../products/application/product-catalog-repository.js";
 import type { CatalogProduct, PriceList } from "../products/domain/product.js";
+import type {
+  CreateOrderStore,
+  OrderCustomer,
+  OrderPage,
+  OrderProduct,
+  OrderRepository,
+  ReservedOrderNumber,
+} from "../orders/application/order-repository.js";
+import type { NewOrder, Order, OrderSummary } from "../orders/domain/order.js";
 
 export class InMemoryCustomerRepository implements CustomerRepository {
   readonly searches: CustomerSearch[] = [];
@@ -74,6 +83,113 @@ export class InMemoryPaymentMethodRepository implements PaymentMethodRepository 
   }
 }
 
+export interface InMemoryOrderState {
+  customers: OrderCustomer[];
+  paymentMethods: PaymentMethod[];
+  activePriceListId: number | null;
+  /** Products with their wholesale price in the active price list. */
+  products: OrderProduct[];
+  nextOrderNumber: number;
+  cashSurchargeBps: number;
+  orders: Order[];
+}
+
+/**
+ * Order repository over plain arrays. `transaction` restores the counter and the stored orders
+ * when the work throws, like a database rollback.
+ */
+export class InMemoryOrderRepository implements OrderRepository {
+  readonly state: InMemoryOrderState;
+
+  constructor(state: Partial<InMemoryOrderState> = {}) {
+    this.state = {
+      customers: [],
+      paymentMethods: [CASH_PAYMENT_METHOD, CURRENT_ACCOUNT_PAYMENT_METHOD],
+      activePriceListId: null,
+      products: [],
+      nextOrderNumber: 1,
+      cashSurchargeBps: 1000,
+      orders: [],
+      ...state,
+    };
+  }
+
+  async transaction<T>(work: (store: CreateOrderStore) => Promise<T>): Promise<T> {
+    const { nextOrderNumber, orders } = this.state;
+    try {
+      return await work(this.store());
+    } catch (error) {
+      this.state.nextOrderNumber = nextOrderNumber;
+      this.state.orders = orders;
+      throw error;
+    }
+  }
+
+  async list({ limit, offset }: OrderPage): Promise<OrderSummary[]> {
+    return [...this.state.orders]
+      .sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime() || b.number - a.number)
+      .slice(offset, offset + limit);
+  }
+
+  async findById(id: number): Promise<Order | null> {
+    return this.state.orders.find((order) => order.id === id) ?? null;
+  }
+
+  private store(): CreateOrderStore {
+    const state = this.state;
+    return {
+      findCustomer: async (id) => state.customers.find((customer) => customer.id === id) ?? null,
+      findPaymentMethod: async (id) =>
+        state.paymentMethods.find((method) => method.id === id) ?? null,
+      findActivePriceListId: async () => state.activePriceListId,
+      findProducts: async (ids) => state.products.filter((product) => ids.includes(product.id)),
+      reserveOrderNumber: async (): Promise<ReservedOrderNumber> => ({
+        number: state.nextOrderNumber++,
+        cashSurchargeBps: state.cashSurchargeBps,
+      }),
+      insert: async (order: NewOrder): Promise<Order> => {
+        const paymentMethod = state.paymentMethods.find(({ id }) => id === order.paymentMethodId);
+        if (!paymentMethod) throw new Error(`Unknown payment method ${order.paymentMethodId}`);
+        const saved: Order = {
+          id: state.orders.length + 1,
+          number: order.number,
+          issuedAt: new Date(),
+          customerId: order.customerId,
+          customerName: order.customerName,
+          customerAddress: order.customerAddress,
+          localityName: order.localityName,
+          postalCode: order.postalCode,
+          priceListId: order.priceListId,
+          paymentMethod: {
+            id: paymentMethod.id,
+            code: paymentMethod.code,
+            name: paymentMethod.name,
+          },
+          priceMode: order.priceMode,
+          fulfillmentStatus: "PENDING",
+          paymentStatus: "UNPAID",
+          observation: order.observation,
+          totalCents: order.totalCents,
+          items: [...order.items]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((item, index) => ({
+              id: index + 1,
+              productId: item.productId,
+              productCode: item.productCode,
+              productName: item.productName,
+              quantity: item.quantity,
+              listUnitPriceCents: item.listUnitPriceCents,
+              unitPriceCents: item.unitPriceCents,
+              lineTotalCents: item.lineTotalCents,
+            })),
+        };
+        state.orders = [...state.orders, saved];
+        return saved;
+      },
+    };
+  }
+}
+
 /** Dependencies backed by in-memory ports; pass `overrides` to control one of them. */
 export function createTestDependencies(overrides: Partial<AppDependencies> = {}): {
   -readonly [K in keyof AppDependencies]: AppDependencies[K];
@@ -82,6 +198,7 @@ export function createTestDependencies(overrides: Partial<AppDependencies> = {})
     customers: new InMemoryCustomerRepository(),
     products: new InMemoryProductCatalogRepository(),
     paymentMethods: new InMemoryPaymentMethodRepository(),
+    orders: new InMemoryOrderRepository(),
     ...overrides,
   };
 }

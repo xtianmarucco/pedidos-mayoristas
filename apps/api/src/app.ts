@@ -4,6 +4,10 @@ import { errorHandler, notFoundHandler } from "./common/http/error-handler.js";
 import type { CustomerRepository } from "./customers/application/customer-repository.js";
 import { SearchCustomers } from "./customers/application/search-customers.js";
 import { customersRouter } from "./customers/infrastructure/customers-router.js";
+import { CreateOrder } from "./orders/application/create-order.js";
+import type { OrderRepository } from "./orders/application/order-repository.js";
+import { GetOrder, ListOrders } from "./orders/application/read-orders.js";
+import { ordersRouter } from "./orders/infrastructure/orders-router.js";
 import { ListPaymentMethods } from "./payment-methods/application/list-payment-methods.js";
 import type { PaymentMethodRepository } from "./payment-methods/application/payment-method-repository.js";
 import { paymentMethodsRouter } from "./payment-methods/infrastructure/payment-methods-router.js";
@@ -16,6 +20,7 @@ export interface AppDependencies {
   readonly customers: CustomerRepository;
   readonly products: ProductCatalogRepository;
   readonly paymentMethods: PaymentMethodRepository;
+  readonly orders: OrderRepository;
 }
 
 /**
@@ -35,6 +40,14 @@ export function createApp(deps: AppDependencies): Express {
   app.use("/customers", customersRouter(new SearchCustomers(deps.customers)));
   app.use("/products", productsRouter(new ListProducts(deps.products)));
   app.use("/payment-methods", paymentMethodsRouter(new ListPaymentMethods(deps.paymentMethods)));
+  app.use(
+    "/orders",
+    ordersRouter({
+      createOrder: new CreateOrder(deps.orders),
+      listOrders: new ListOrders(deps.orders),
+      getOrder: new GetOrder(deps.orders),
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -86,12 +86,24 @@ Routes are served at the root of the API (`http://localhost:3000`); in developme
 calls `/api/...` and the Vite dev server proxies it to the API with the `/api` prefix stripped
 (`apps/web/vite.config.ts`).
 
-| Route                  | Description                                                   |
-| ---------------------- | ------------------------------------------------------------- |
-| `GET /health`          | Liveness check                                                |
-| `GET /customers?q=`    | Non-archived customers matching `q` (name or address), max 50 |
-| `GET /products`        | Non-archived products with the active price list prices       |
-| `GET /payment-methods` | Payment methods with their default price mode                 |
+| Route                        | Description                                                                |
+| ---------------------------- | -------------------------------------------------------------------------- |
+| `GET /health`                | Liveness check                                                             |
+| `GET /customers?q=`          | Non-archived customers matching `q` (name or address), max 50              |
+| `GET /products`              | Non-archived products with the active price list prices                    |
+| `GET /payment-methods`       | Payment methods with their default price mode                              |
+| `POST /orders`               | Creates an order priced on the server (see below); 201 with the full order |
+| `GET /orders?limit=&offset=` | Order summaries, newest first (`limit` 1..200, default 50)                 |
+| `GET /orders/:id`            | Full order with its lines and payment method                               |
+
+`POST /orders` takes `customerId`, `paymentMethodId`, optional `priceMode` (`LIST` | `CASH`;
+when omitted the payment method's default applies, so `CASH` on a current-account order is the
+manual exception), optional `observation` and `items: [{ productId, quantity }]` (no repeated
+products). In one transaction it validates the customer, payment method and products against the
+active price list, prices the lines with `orderTotal` from `@pedidos/shared` (business profile
+cash surcharge), takes the next number from `business_profile.nextOrderNumber` with an atomic
+`UPDATE ... RETURNING` (the row lock serializes concurrent orders; a rejected order keeps its
+number) and stores customer and product snapshots.
 
 Errors always use `{ "error": { "code", "message", "details"? } }`: 400 for invalid input
 (`VALIDATION_ERROR`, `INVALID_JSON`), 404 for unknown resources, 422 for business rule
