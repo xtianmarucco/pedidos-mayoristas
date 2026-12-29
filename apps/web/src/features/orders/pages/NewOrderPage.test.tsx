@@ -179,6 +179,29 @@ describe("NewOrderPage", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 
+  it("retries with the same idempotency key when the confirmation answer is unreadable", async () => {
+    // The server saved the order but the 2xx body failed validation (e.g. mangled by a proxy).
+    const fetchMock = interceptFirstPost(
+      stubApi(readRoutes([{ method: "POST", path: "/orders", status: 200, body: order }])),
+      async () => Response.json({ unexpected: true }, { status: 201 }),
+    );
+    const router = renderBuilder();
+    await pickCustomerAndProducts();
+    fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos confirmar si el pedido se guardó. Reintentá: no se va a duplicar.",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar pedido" }));
+
+    expect(await screen.findByRole("heading", { name: "Pedido N° 3261" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/orders/1");
+    const keys = postedIdempotencyKeys(fetchMock);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   it("uses a new idempotency key when the draft changes after a failure", async () => {
     const fetchMock = failFirstPost(
       stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),

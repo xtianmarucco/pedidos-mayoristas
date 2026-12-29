@@ -54,9 +54,33 @@ export function newIdempotencyKey(): string {
 export const UNKNOWN_OUTCOME_MESSAGE =
   "No pudimos confirmar si el pedido se guardó. Reintentá: no se va a duplicar.";
 
-/** Whether the order may have been saved although the response was lost. */
-function isUnknownOutcome(error: unknown): boolean {
-  return error instanceof ApiError && (error.code === "NETWORK_ERROR" || error.status >= 500);
+/**
+ * Whether the order may have been saved although the confirmation did not get a clear answer.
+ * Only an answer from the API itself saying the request was rejected (a 4xx with its error
+ * envelope) proves nothing was saved; everything else may have committed, and retrying with the
+ * same idempotency key is safe because the API replays a saved order instead of creating another.
+ *
+ * | Failure                                                   | Saved?  | Message shown            |
+ * | --------------------------------------------------------- | ------- | ------------------------ |
+ * | `NETWORK_ERROR` (no response, connection dropped)         | maybe   | safe retry               |
+ * | any 5xx, with or without the API envelope                 | maybe   | safe retry               |
+ * | `HTTP_ERROR` (no API envelope: proxy/gateway page, any    | maybe   | safe retry               |
+ * |   status, e.g. 502/503/504)                               |         |                          |
+ * | `INVALID_RESPONSE` (2xx whose body failed validation)     | maybe   | safe retry               |
+ * | `AbortError` / `TimeoutError` (confirmations take no      | maybe   | safe retry               |
+ * |   abort signal, so an abort never comes from the user)    |         |                          |
+ * | anything that is not an `ApiError` (unexpected failure)   | maybe   | safe retry               |
+ * | 4xx with the API envelope: 400 `VALIDATION_ERROR`,        | no      | the API error's message  |
+ * |   `IDEMPOTENCY_KEY_*`, 404, 422 business rules            |         |                          |
+ *
+ * The page keeps the idempotency key for every "maybe" (a retry of the same body reuses it); only
+ * 422 `IDEMPOTENCY_KEY_REUSED` drops it.
+ */
+export function isUnknownOutcome(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  if (error.code === "NETWORK_ERROR" || error.code === "HTTP_ERROR") return true;
+  if (error.code === "INVALID_RESPONSE") return true;
+  return error.status < 400 || error.status >= 500;
 }
 
 /** User-facing message for a failed confirmation. */

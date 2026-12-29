@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../../shared/api/client";
 import {
   describeSubmitError,
+  isUnknownOutcome,
   newIdempotencyKey,
   submissionAttemptFor,
   UNKNOWN_OUTCOME_MESSAGE,
@@ -73,10 +74,39 @@ describe("newIdempotencyKey", () => {
   });
 });
 
+describe("isUnknownOutcome", () => {
+  it.each<[string, unknown]>([
+    ["a network failure", new ApiError(0, "NETWORK_ERROR", "unreachable")],
+    ["an API 500", new ApiError(500, "INTERNAL_ERROR", "boom")],
+    ["an API 503 with the error envelope", new ApiError(503, "SERVICE_UNAVAILABLE", "down")],
+    ["a 502 from the proxy", new ApiError(502, "HTTP_ERROR", "HTTP 502")],
+    ["a 504 from the gateway", new ApiError(504, "HTTP_ERROR", "HTTP 504")],
+    ["a 4xx without the API envelope (proxy page)", new ApiError(499, "HTTP_ERROR", "HTTP 499")],
+    ["a 2xx whose body fails validation", new ApiError(201, "INVALID_RESPONSE", "unexpected")],
+    ["an aborted request", new DOMException("The operation was aborted.", "AbortError")],
+    ["a timed-out request", new DOMException("The operation timed out.", "TimeoutError")],
+    ["an unexpected error", new TypeError("navigate is not a function")],
+  ])("may have saved the order after %s", (_label, error) => {
+    expect(isUnknownOutcome(error)).toBe(true);
+  });
+
+  it.each<[string, ApiError]>([
+    ["a 400 validation error", new ApiError(400, "VALIDATION_ERROR", "invalid")],
+    ["a missing idempotency key", new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "required")],
+    ["a 404", new ApiError(404, "NOT_FOUND", "missing")],
+    ["a 422 business rule", new ApiError(422, "CUSTOMER_UNAVAILABLE", "archived")],
+    ["a reused idempotency key", new ApiError(422, "IDEMPOTENCY_KEY_REUSED", "reused")],
+  ])("did not save the order after %s", (_label, error) => {
+    expect(isUnknownOutcome(error)).toBe(false);
+  });
+});
+
 describe("describeSubmitError", () => {
-  it.each([
+  it.each<[string, unknown]>([
     ["a network failure", new ApiError(0, "NETWORK_ERROR", "unreachable")],
     ["a server error", new ApiError(502, "HTTP_ERROR", "HTTP 502")],
+    ["a 2xx whose body fails validation", new ApiError(200, "INVALID_RESPONSE", "unexpected")],
+    ["an aborted request", new DOMException("The operation was aborted.", "AbortError")],
   ])("tells the user a retry is safe after %s", (_label, error) => {
     expect(describeSubmitError(error)).toBe(UNKNOWN_OUTCOME_MESSAGE);
   });
@@ -85,5 +115,13 @@ describe("describeSubmitError", () => {
     const error = new ApiError(422, "CUSTOMER_UNAVAILABLE", "archived");
 
     expect(describeSubmitError(error)).toBe("El cliente no existe o fue archivado.");
+  });
+
+  it("describes validation errors with the API messages", () => {
+    const error = new ApiError(400, "VALIDATION_ERROR", "invalid");
+
+    expect(describeSubmitError(error)).toBe(
+      "Los datos del pedido no son válidos. Revisá los campos e intentá de nuevo.",
+    );
   });
 });

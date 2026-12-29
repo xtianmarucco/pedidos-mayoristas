@@ -181,6 +181,26 @@ describe("POST /orders idempotency", () => {
     expect(response.body.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
     expect(orders.state.orders).toHaveLength(1);
   });
+  it("normalizes the key: an uppercase UUID is stored lowercased and replays in any case", async () => {
+    const { app, orders } = setup();
+
+    const created = await postOrder(app, body, ` ${key.toUpperCase()} `);
+    const lowercaseRetry = await postOrder(app, body, key);
+    const mixedCaseRetry = await postOrder(
+      app,
+      body,
+      key.slice(0, 18) + key.slice(18).toUpperCase(),
+    );
+
+    expect(created.status).toBe(201);
+    expect(orders.state.idempotency.map((entry) => entry.key)).toEqual([key]);
+    expect(lowercaseRetry.status).toBe(200);
+    expect(lowercaseRetry.body).toEqual(created.body);
+    expect(mixedCaseRetry.status).toBe(200);
+    expect(mixedCaseRetry.body).toEqual(created.body);
+    expect(orders.state.orders).toHaveLength(1);
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
 });
 
 describe("GET /orders", () => {
