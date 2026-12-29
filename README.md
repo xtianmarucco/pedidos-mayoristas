@@ -26,6 +26,7 @@ cp .env.example .env              # docker compose credentials
 cp apps/api/.env.example apps/api/.env   # DATABASE_URL for the API and Prisma CLI
 pnpm docker:up                    # PostgreSQL 17 on localhost:5435
 pnpm db:migrate                   # applies the Prisma migrations
+pnpm db:seed                      # loads customers, products and the price list (idempotent)
 pnpm --filter @pedidos/api dev    # http://localhost:3000/health
 pnpm --filter @pedidos/web dev    # http://localhost:5173
 ```
@@ -43,6 +44,7 @@ pnpm --filter @pedidos/web dev    # http://localhost:5173
 | `pnpm db:migrate`  | `prisma migrate dev`: applies migrations, creates new ones     |
 | `pnpm db:generate` | `prisma generate`: regenerates the client (no database needed) |
 | `pnpm db:studio`   | Opens Prisma Studio                                            |
+| `pnpm db:seed`     | `prisma db seed`: loads the seed data (safe to re-run)         |
 
 ## Database
 
@@ -55,6 +57,21 @@ pnpm --filter @pedidos/web dev    # http://localhost:5173
   SQL because Prisma cannot express them; the schema header lists their names.
 - To create a migration: edit the schema, run `pnpm db:migrate --name <change>`, then
   `pnpm db:generate` (Prisma 7 `migrate dev` does not regenerate the client).
+
+### Seed data
+
+`pnpm db:seed` runs `apps/api/prisma/seed/seed.ts` (configured in `prisma.config.ts`). It loads:
+
+- `prisma/seed/data/customers.csv`: customers converted from the `Clientes.xlsx` spreadsheet
+  (`name,address,phone,localityCode`). Unknown locality codes are seeded without a locality.
+- `prisma/seed/data/price-list-2026-12.csv`: the "Mayorista Diciembre 2026" price list
+  transcribed from the PDF (prices in whole pesos; an empty price means "$ -", no price).
+- Localities, product categories, payment methods and the business profile (id 1) from
+  `prisma/seed/reference-data.ts`.
+
+The seed is idempotent: rows are matched by natural keys, the seeded price list becomes the only
+active one, existing customers are left untouched and the business profile never resets its
+`nextOrderNumber`.
 
 Integration tests (`*.int.test.ts`) run against the database and are skipped without
 `DATABASE_URL`:

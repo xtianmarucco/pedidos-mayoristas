@@ -9,6 +9,8 @@ export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
+    // Run by `prisma db seed` (`pnpm db:seed`); idempotent, see `prisma/seed/seed-database.ts`.
+    seed: "tsx prisma/seed/seed.ts",
   },
   datasource: {
     // Optional for `prisma generate` (no database needed); required by migrate and studio.

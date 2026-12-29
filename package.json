@@ -18,7 +18,8 @@
     "docker:down": "docker compose down",
     "db:generate": "pnpm --filter @pedidos/api db:generate",
     "db:migrate": "pnpm --filter @pedidos/api db:migrate",
-    "db:studio": "pnpm --filter @pedidos/api db:studio"
+    "db:studio": "pnpm --filter @pedidos/api db:studio",
+    "db:seed": "pnpm --filter @pedidos/api db:seed"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
