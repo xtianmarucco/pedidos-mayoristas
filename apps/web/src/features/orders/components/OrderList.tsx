@@ -3,13 +3,22 @@ import { Link } from "react-router";
 
 import { formatDateTime } from "../../../shared/format/date";
 import { formatMoney } from "../../../shared/format/money";
+import { Button } from "../../../shared/ui/Button";
 
 interface OrderListProps {
   readonly orders: ReadonlyArray<OrderSummaryResponse>;
+  /** Generates and saves the receipt PDF of one order; hides the column without it. */
+  readonly onDownloadReceipt?: (orderId: number) => void;
+  /** Order whose receipt is being generated; every row download is disabled meanwhile. */
+  readonly downloadingOrderId?: number | null;
 }
 
 /** Orders in the order received (the API answers newest first). */
-export function OrderList({ orders }: OrderListProps) {
+export function OrderList({
+  orders,
+  onDownloadReceipt,
+  downloadingOrderId = null,
+}: OrderListProps) {
   if (orders.length === 0) {
     return <p className="py-6 text-center text-sm text-slate-500">Todavía no hay pedidos.</p>;
   }
@@ -33,6 +42,11 @@ export function OrderList({ orders }: OrderListProps) {
             <th scope="col" className="py-2 text-right">
               Total
             </th>
+            {onDownloadReceipt ? (
+              <th scope="col" className="py-2 pl-2 text-right">
+                <span className="sr-only">Recibo</span>
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -50,6 +64,20 @@ export function OrderList({ orders }: OrderListProps) {
               <td className="py-2 pr-2">{order.customerName}</td>
               <td className="py-2 pr-2">{order.paymentMethod.name}</td>
               <td className="py-2 text-right tabular-nums">{formatMoney(order.totalCents)}</td>
+              {onDownloadReceipt ? (
+                <td className="py-1 pl-2 text-right">
+                  <Button
+                    variant="ghost"
+                    className="px-2 py-1"
+                    aria-label={`Descargar PDF del pedido ${order.number}`}
+                    aria-busy={downloadingOrderId === order.id}
+                    disabled={downloadingOrderId !== null}
+                    onClick={() => onDownloadReceipt(order.id)}
+                  >
+                    {downloadingOrderId === order.id ? "Generando…" : "PDF"}
+                  </Button>
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

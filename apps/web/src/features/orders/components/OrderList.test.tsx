@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { orderSummary } from "../../../test/fixtures";
 import { OrderList } from "./OrderList";
@@ -28,5 +28,35 @@ describe("OrderList", () => {
     );
 
     expect(screen.getByText("Todavía no hay pedidos.")).toBeInTheDocument();
+  });
+
+  it("downloads the receipt of a row", () => {
+    const onDownloadReceipt = vi.fn();
+    render(
+      <MemoryRouter>
+        <OrderList orders={[orderSummary]} onDownloadReceipt={onDownloadReceipt} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF del pedido 3261" }));
+
+    expect(onDownloadReceipt).toHaveBeenCalledWith(orderSummary.id);
+  });
+
+  it("disables every row download while one receipt is generated", () => {
+    render(
+      <MemoryRouter>
+        <OrderList
+          orders={[orderSummary, { ...orderSummary, id: 2, number: 3262 }]}
+          onDownloadReceipt={vi.fn()}
+          downloadingOrderId={orderSummary.id}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("button", { name: "Descargar PDF del pedido 3261" })).toHaveTextContent(
+      "Generando…",
+    );
+    expect(screen.getByRole("button", { name: "Descargar PDF del pedido 3262" })).toBeDisabled();
   });
 });
