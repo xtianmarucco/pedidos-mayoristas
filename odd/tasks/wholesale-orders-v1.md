@@ -60,7 +60,7 @@ Reviewed boundary: 2fd2969.
 
 ## Review follow-ups (non-blocking, from the T1+T2 review)
 
-- [ ] F1 `docker-compose.yml:8` default Postgres password does not match `.env.example` / `DATABASE_URL` (flagged by risk, readability, reliability and resilience lenses). Blocked: `.env*` files are not readable by the agent under the user's permission rules; the user aligns them manually.
+- [x] F1 `docker-compose.yml:8` default Postgres password does not match `.env.example` / `DATABASE_URL` (flagged by risk, readability, reliability and resilience lenses). Fixed: compose default password aligned with the root `.env.example` value supplied by the user (`.env*` files are not readable by the agent). `apps/api/.env.example` `DATABASE_URL` alignment pending user confirmation.
 - [x] F2 `apps/api/src/server.ts` ignores `listen` errors and does not validate `PORT`. Fixed with `parsePort` (`apps/api/src/config.ts`, TDD: RED missing module, GREEN 9 new tests) and Express 5 listen-callback error handling.
 - [ ] F3 `apps/web/vite.config.ts:9` dev proxy config flagged as unmatched with the API (verify when T5 adds routes).
 - [ ] F4 Pricing overflow guards are untested; `DEFAULT_CASH_SURCHARGE_BPS` naming; dead test include in `packages/shared/tsconfig.json`.
