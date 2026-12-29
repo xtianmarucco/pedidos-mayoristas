@@ -44,7 +44,7 @@ Out of scope: touching the Dokploy server (option A chosen by the owner: no remo
 
 - [x] D1 API production image (multi-stage pnpm build, shared built, Prisma client generated, `migrate deploy` entrypoint, non-root, healthcheck)
 - [x] D2 Web production image (Vite build, nginx SPA fallback + `/api` proxy, asset caching)
-- [ ] D3 `docker-compose.prod.yml` + `.env.prod.example` + one-off seed service/command
+- [x] D3 `docker-compose.prod.yml` + `.env.prod.example` + one-off seed service/command
 - [ ] D4 Local production smoke test + README Dokploy guide
 
 ## Progress / evidence
