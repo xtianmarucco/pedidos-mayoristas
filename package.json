@@ -15,7 +15,10 @@
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r run typecheck",
     "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "db:generate": "pnpm --filter @pedidos/api db:generate",
+    "db:migrate": "pnpm --filter @pedidos/api db:migrate",
+    "db:studio": "pnpm --filter @pedidos/api db:studio"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -42,7 +42,7 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 - [x] T1 Scaffold monorepo (pnpm, TS, ESLint/Prettier, Vitest, docker-compose Postgres, CI)
 - [x] T2 Pricing domain in `packages/shared/src/pricing` (TDD with receipt 3260 cases)
-- [ ] T3 Prisma schema + initial migration
+- [x] T3 Prisma schema + initial migration
 - [ ] T4 Seed data (customers, localities, categories, products, price list, payment methods, business profile)
 - [ ] T5 API endpoints + integration tests
 - [ ] T6 Web order builder
@@ -50,11 +50,12 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 ## Progress / evidence
 
-| Task | Route                                            | Commit  | Checks                                                                                                                                                                              | Review                                                                  |
-| ---- | ------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| T1   | delegated (writer trigger: 2+ non-trivial files) | a947042 | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass                                                                   | approved (high, granted; lineage review-6147461f4977d7d6, acknowledged) |
-| T2   | delegated (writer trigger: 2+ non-trivial files) | aa7e73d | RED: 28/28 pricing tests failed against throwing stubs; GREEN: 28/28 pass; install --frozen-lockfile, lint, typecheck, test (30 tests), build, `docker compose config -q`: all pass | approved (same review as T1)                                            |
-| —    | inline (one mechanical file)                     | 2fd2969 | `.atl/` ignored so the review preflight has no untracked files                                                                                                                      | approved (same review as T1)                                            |
+| Task | Route                                            | Commit      | Checks                                                                                                                                                                                                                                                                                                                                                              | Review                                                                  |
+| ---- | ------------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| T1   | delegated (writer trigger: 2+ non-trivial files) | a947042     | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass                                                                                                                                                                                                                                                   | approved (high, granted; lineage review-6147461f4977d7d6, acknowledged) |
+| T2   | delegated (writer trigger: 2+ non-trivial files) | aa7e73d     | RED: 28/28 pricing tests failed against throwing stubs; GREEN: 28/28 pass; install --frozen-lockfile, lint, typecheck, test (30 tests), build, `docker compose config -q`: all pass                                                                                                                                                                                 | approved (same review as T1)                                            |
+| T3   | delegated (writer trigger: 2+ non-trivial files) | this commit | RED: `test:int` failed (tables missing, 3 tests not run); `prisma validate` ok; `migrate dev` applied `20261229025330_init` (+10 hand-written CHECKs, empty drift probe); `migrate status` up to date; GREEN: `test:int` 3/3 pass, fixtures cleaned; install --frozen-lockfile, lint, typecheck, test (39 tests, int excluded), build, `prettier --check`: all pass | pending                                                                 |
+| —    | inline (one mechanical file)                     | 2fd2969     | `.atl/` ignored so the review preflight has no untracked files                                                                                                                                                                                                                                                                                                      | approved (same review as T1)                                            |
 
 Reviewed boundary: 2fd2969.
 
@@ -68,9 +69,11 @@ Reviewed boundary: 2fd2969.
 
 ## Open assumptions
 
+- Local Postgres for T3 checks ran on host port 5435 (5432 was taken by another project container); `docker-compose.yml` unchanged.
+
 - Postal codes per locality are seeded as known values and corrected in V2.
 - Logo file pending from the user; text header fallback.
 
 ## Next step
 
-T3 Prisma schema + initial migration.
+T4 Seed data (customers, localities, categories, products, price list, payment methods, business profile).

@@ -1,0 +1,210 @@
+// Prisma schema for the wholesale orders API.
+// The connection URL lives in `prisma.config.ts` (Prisma 7); the client is generated into
+// `src/generated/prisma` (gitignored) and used through `src/db/client.ts`.
+//
+// Conventions:
+// - Tables and enum types use snake_case (`@@map`); columns keep the camelCase field names.
+// - Money is always integer cents (`Int`), never Float/Decimal.
+// - Records referenced by orders are archived (`archivedAt`), never deleted: those relations use
+//   `onDelete: Restrict`.
+// - Orders snapshot customer and product data so receipts stay immutable.
+//
+// CHECK constraints (Prisma cannot express them and ignores them when diffing) are added by hand
+// in migration `*_init`; keep their names in sync if code ever maps them:
+// - `business_profile_singleton_check`, `business_profile_cash_surcharge_bps_check`,
+//   `business_profile_next_order_number_check`
+// - `price_list_items_wholesale_price_cents_check`, `price_list_items_retail_price_cents_check`
+// - `orders_total_cents_check`
+// - `order_items_quantity_check`, `order_items_list_unit_price_cents_check`,
+//   `order_items_unit_price_cents_check`, `order_items_line_total_cents_check`
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// LIST pays the wholesale list price; CASH pays the list price without the cash surcharge.
+enum PriceMode {
+  LIST
+  CASH
+
+  @@map("price_mode")
+}
+
+enum FulfillmentStatus {
+  PENDING
+  DELIVERED
+  CANCELLED
+
+  @@map("fulfillment_status")
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  ON_ACCOUNT
+
+  @@map("payment_status")
+}
+
+/// Single row (id = 1) holding the business data printed on receipts and order numbering.
+model BusinessProfile {
+  id               Int      @id @default(autoincrement())
+  name             String
+  address          String
+  logoUrl          String?
+  /// Surcharge included in the list price over the cash price, in basis points (1000 = 10%).
+  cashSurchargeBps Int      @default(1000)
+  /// Next receipt number to assign; incremented transactionally when an order is created.
+  nextOrderNumber  Int      @default(3261)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("business_profile")
+}
+
+model Locality {
+  id         Int        @id @default(autoincrement())
+  name       String     @unique
+  /// Short code used in the customer spreadsheet (BQRAS, RCIA, VILELAS).
+  shortCode  String?    @unique
+  postalCode String?
+  customers  Customer[]
+
+  @@map("localities")
+}
+
+model Customer {
+  id         Int       @id @default(autoincrement())
+  name       String
+  address    String?
+  phone      String?
+  localityId Int?
+  locality   Locality? @relation(fields: [localityId], references: [id], onDelete: Restrict)
+  notes      String?
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  orders     Order[]
+
+  @@index([name])
+  @@map("customers")
+}
+
+model ProductCategory {
+  id        Int       @id @default(autoincrement())
+  name      String    @unique
+  sortOrder Int
+  products  Product[]
+
+  @@map("product_categories")
+}
+
+model Product {
+  id             Int             @id @default(autoincrement())
+  /// Article code ("ART.") printed on receipts.
+  code           String?         @unique
+  name           String
+  categoryId     Int
+  category       ProductCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  sortOrder      Int
+  archivedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  priceListItems PriceListItem[]
+  orderItems     OrderItem[]
+
+  @@map("products")
+}
+
+model PriceList {
+  id        Int             @id @default(autoincrement())
+  name      String
+  validFrom DateTime
+  isActive  Boolean         @default(false)
+  createdAt DateTime        @default(now())
+  items     PriceListItem[]
+  orders    Order[]
+
+  @@map("price_lists")
+}
+
+model PriceListItem {
+  id                  Int       @id @default(autoincrement())
+  priceListId         Int
+  priceList           PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productId           Int
+  product             Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  wholesalePriceCents Int?
+  retailPriceCents    Int?
+
+  @@unique([priceListId, productId])
+  @@map("price_list_items")
+}
+
+model PaymentMethod {
+  id               Int       @id @default(autoincrement())
+  /// Stable identifier referenced from code (CASH, CURRENT_ACCOUNT, TRANSFER, CARD, ...).
+  code             String    @unique
+  name             String
+  defaultPriceMode PriceMode
+  sortOrder        Int
+  orders           Order[]
+
+  @@map("payment_methods")
+}
+
+model Order {
+  id                Int               @id @default(autoincrement())
+  number            Int               @unique
+  issuedAt          DateTime          @default(now())
+  customerId        Int
+  customer          Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  priceListId       Int
+  priceList         PriceList         @relation(fields: [priceListId], references: [id], onDelete: Restrict)
+  paymentMethodId   Int
+  paymentMethod     PaymentMethod     @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  priceMode         PriceMode
+  fulfillmentStatus FulfillmentStatus @default(PENDING)
+  paymentStatus     PaymentStatus     @default(UNPAID)
+  observation       String?
+  totalCents        Int
+  // Customer snapshot at issue time.
+  customerName      String
+  customerAddress   String?
+  localityName      String?
+  postalCode        String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  items             OrderItem[]
+
+  @@index([customerId, issuedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                 Int     @id @default(autoincrement())
+  orderId            Int
+  order              Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId          Int
+  product            Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  // Product snapshot at issue time.
+  productCode        String?
+  productName        String
+  quantity           Int
+  /// Wholesale list unit price at issue time.
+  listUnitPriceCents Int
+  /// Unit price actually charged (equals the list price in LIST mode).
+  unitPriceCents     Int
+  lineTotalCents     Int
+  sortOrder          Int
+
+  @@index([orderId])
+  @@map("order_items")
+}

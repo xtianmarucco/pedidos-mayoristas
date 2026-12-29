@@ -3,7 +3,9 @@ packages:
   - packages/*
 
 allowBuilds:
+  "@prisma/engines": true
   esbuild: true
+  prisma: true
 
 minimumReleaseAgeExclude:
   - "@typescript-eslint/eslint-plugin@8.79.0"
