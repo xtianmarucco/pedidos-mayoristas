@@ -79,3 +79,43 @@ Integration tests (`*.int.test.ts`) run against the database and are skipped wit
 ```bash
 pnpm --filter @pedidos/api test:int
 ```
+
+## API
+
+Routes are served at the root of the API (`http://localhost:3000`); in development the web app
+calls `/api/...` and the Vite dev server proxies it to the API with the `/api` prefix stripped
+(`apps/web/vite.config.ts`).
+
+| Route                  | Description                                                   |
+| ---------------------- | ------------------------------------------------------------- |
+| `GET /health`          | Liveness check                                                |
+| `GET /customers?q=`    | Non-archived customers matching `q` (name or address), max 50 |
+| `GET /products`        | Non-archived products with the active price list prices       |
+| `GET /payment-methods` | Payment methods with their default price mode                 |
+
+Errors always use `{ "error": { "code", "message", "details"? } }`: 400 for invalid input
+(`VALIDATION_ERROR`, `INVALID_JSON`), 404 for unknown resources, 422 for business rule
+violations and 500 (`INTERNAL_ERROR`, no internals) for anything else. Request and response
+schemas live in `packages/shared` (zod) so the web app can reuse them.
+
+Each feature (`customers`, `products`, `payment-methods`, `orders`) follows a hexagonal layout:
+`domain` (types and rules), `application` (use cases and the ports they need) and
+`infrastructure` (Prisma repositories and Express routers). `src/composition.ts` wires the Prisma
+adapters; `createApp(deps)` takes the ports so tests can pass in-memory fakes.
+
+`pnpm --filter @pedidos/api dev` and `start` load `apps/api/.env` when it exists
+(`--env-file-if-exists`); variables set in the shell win.
+
+### Using `@pedidos/shared` at runtime
+
+`@pedidos/shared` exports TypeScript sources for type checking (`types`) and its compiled
+`dist` for Node (`default`). Nothing needs a manual pre-build:
+
+- `pnpm build` runs workspaces in dependency order, so `packages/shared` is built before the API
+  and `pnpm --filter @pedidos/api start` runs against the fresh `dist`. To build only the API,
+  use `pnpm --filter @pedidos/api... build` (the trailing `...` builds its dependencies first).
+- `pnpm --filter @pedidos/api dev` runs `tsx` with `--conditions=source`, which selects the
+  package's custom `source` export (its `src/index.ts`), so edits in `packages/shared` reload
+  without building.
+- Vitest (`test`, `test:int`) aliases `@pedidos/shared` to its sources in the API's Vitest
+  configs.

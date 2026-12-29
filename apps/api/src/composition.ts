@@ -1,0 +1,14 @@
+import type { AppDependencies } from "./app.js";
+import { PrismaCustomerRepository } from "./customers/infrastructure/prisma-customer-repository.js";
+import type { PrismaClient } from "./generated/prisma/client.js";
+import { PrismaPaymentMethodRepository } from "./payment-methods/infrastructure/prisma-payment-method-repository.js";
+import { PrismaProductCatalogRepository } from "./products/infrastructure/prisma-product-catalog-repository.js";
+
+/** Composition root: wires the Prisma adapters into the application ports. */
+export function createPrismaDependencies(prisma: PrismaClient): AppDependencies {
+  return {
+    customers: new PrismaCustomerRepository(prisma),
+    products: new PrismaProductCatalogRepository(prisma),
+    paymentMethods: new PrismaPaymentMethodRepository(prisma),
+  };
+}

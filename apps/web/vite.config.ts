@@ -5,8 +5,15 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    // The API serves its routes at the root (`/customers`, `/orders`, ...) on port 3000 (its
+    // default `PORT`). The web app calls `/api/...` so dev requests reach the API through this
+    // proxy with the `/api` prefix stripped; a production reverse proxy must do the same.
     proxy: {
-      "/api": "http://localhost:3000",
+      "/api": {
+        target: "http://localhost:3000",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api(?=\/|$)/, ""),
+      },
     },
   },
   test: {
