@@ -21,7 +21,12 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 RUN pnpm --filter @pedidos/web run build
 
 FROM nginxinc/nginx-unprivileged:stable-alpine AS runtime
+# openssl hashes the basic auth password at start (docker-entrypoint.d/40-basic-auth.sh).
+USER root
+RUN apk add --no-cache openssl
+USER 101
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chmod=0755 apps/web/docker-entrypoint.d/40-basic-auth.sh /docker-entrypoint.d/40-basic-auth.sh
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=5 \

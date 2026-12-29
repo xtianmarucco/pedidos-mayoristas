@@ -219,7 +219,10 @@ details.
    `./docker-compose.prod.yml`.
 3. **Environment.** In the _Environment_ tab paste the variables of `.env.prod.example` with real
    values. Use a long random `POSTGRES_PASSWORD` made of letters and digits only (it is embedded
-   in the database URL). Dokploy writes them to the `.env` the compose file reads.
+   in the database URL). Set `BASIC_AUTH_USER` and a long random `BASIC_AUTH_PASSWORD`: the API has
+   no authentication of its own and serves customer personal data, so nginx asks for this
+   username and password on the whole site (app and `/api`); `web` refuses to start without them.
+   Dokploy writes the variables to the `.env` the compose file reads.
 4. **Domain.** _Domains → Add domain_: service `web`, container port `8080`, path `/`, your host,
    HTTPS on (Let's Encrypt). Dokploy adds the Traefik labels and attaches `web` to
    `dokploy-network`; the compose file does not declare that network itself.
@@ -238,8 +241,9 @@ details.
    the application's code directory, where `<app-name>` is the compose project name Dokploy shows
    for the application.
 
-7. **Verify.** `https://<domain>/api/health` returns `{"status":"ok"}` and the app opens at
-   `https://<domain>/`.
+7. **Verify.** The browser asks for the basic auth username and password; then
+   `https://<domain>/api/health` returns `{"status":"ok"}` and the app opens at
+   `https://<domain>/`. Without credentials both answer `401`.
 8. **Updates.** Merge to `main` and press _Deploy_ (or enable auto deploy). Images are rebuilt and
    pending migrations run automatically when `api` starts; data stays in the `pgdata` volume.
 9. **Backups.** All data lives in the `pgdata` named volume. Dokploy's _Volume Backups_ can copy it
@@ -261,7 +265,7 @@ docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.overrid
   --env-file smoke.env up -d --build --wait
 docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
   --env-file smoke.env exec api prisma db seed
-curl http://127.0.0.1:8088/api/health
+curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" http://127.0.0.1:8088/api/health
 docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
   --env-file smoke.env --profile seed down -v --rmi local
 ```
