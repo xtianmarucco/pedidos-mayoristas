@@ -1,0 +1,64 @@
+# Feature: wholesale-orders-v1
+
+## Objective
+
+Build V1 of the wholesale order app for Grido Barranqueras: pick a customer, pick products, save the order, and download a PDF receipt matching the reference receipt No. 3260.
+
+## Problem
+
+Wholesale receipts are built by hand in Excel (manual numbering, manual price recalculation, broken `#N/D` rows). There is no order history and no data model to grow into CRUD, filters, statuses, current accounts, or a customer portal.
+
+## Why
+
+A solid data model from V1 avoids painful migrations when the roadmap (V2 CRUD, V3 history/filters, V4 statuses + current account, V5 auth + customer portal) lands.
+
+## Scope (V1)
+
+- Seed customers (Clientes.xlsx, 109 rows), products and December 2026 price list (PDF), localities, payment methods, business profile.
+- API: list/search customers, list products with active price, list payment methods, create/list/get orders.
+- Web: 3-step order builder (customer, products, summary) and receipt PDF download.
+
+Out of scope: CRUD screens, filters, status management, auth.
+
+## Constraints
+
+- Stack mirrors `mantenimiento-equipos`: pnpm monorepo, Express 5 + Prisma 7 + PostgreSQL, React 19 + Vite + Tailwind 4, Vitest.
+- Hexagonal / screaming architecture per feature.
+- Money stored as integer cents. Code in English; UI and receipt copy in Spanish.
+- Pricing rule: the wholesale list price includes a 10% surcharge. Cash pays `round(list / 1.10)` to whole pesos; every other method pays list. The cash price can be applied manually as an exception per order (`priceMode`).
+
+## Acceptance criteria
+
+- Reference order 3260 (17 lines, cash price mode) totals exactly $432.900; the same order in list mode totals $476.190.
+- New orders get sequential numbers starting at 3261, assigned transactionally.
+- Orders snapshot customer and product data so receipts are immutable.
+- The PDF receipt reproduces the layout of receipt 3260.
+
+## Delivery strategy
+
+`ask-on-risk`. Forecast exceeds ~400 authored lines; chain strategy to be asked before the first PR.
+
+## Tasks
+
+- [x] T1 Scaffold monorepo (pnpm, TS, ESLint/Prettier, Vitest, docker-compose Postgres, CI)
+- [ ] T2 Pricing domain in `packages/shared/src/pricing` (TDD with receipt 3260 cases)
+- [ ] T3 Prisma schema + initial migration
+- [ ] T4 Seed data (customers, localities, categories, products, price list, payment methods, business profile)
+- [ ] T5 API endpoints + integration tests
+- [ ] T6 Web order builder
+- [ ] T7 Receipt PDF with `@react-pdf/renderer`
+
+## Progress / evidence
+
+| Task | Route                                            | Commit                                           | Checks                                                                                                            | Review  |
+| ---- | ------------------------------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ------- |
+| T1   | delegated (writer trigger: 2+ non-trivial files) | this commit (`chore: scaffold pnpm monorepo...`) | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass | pending |
+
+## Open assumptions
+
+- Postal codes per locality are seeded as known values and corrected in V2.
+- Logo file pending from the user; text header fallback.
+
+## Next step
+
+T2 pricing domain (TDD) in `packages/shared/src/pricing`.
