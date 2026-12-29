@@ -24,7 +24,7 @@ Money is always stored and computed as integer cents.
 pnpm install                      # also generates the Prisma client (postinstall)
 cp .env.example .env              # docker compose credentials
 cp apps/api/.env.example apps/api/.env   # DATABASE_URL for the API and Prisma CLI
-pnpm docker:up                    # PostgreSQL 17 on localhost:5432
+pnpm docker:up                    # PostgreSQL 17 on localhost:5435
 pnpm db:migrate                   # applies the Prisma migrations
 pnpm --filter @pedidos/api dev    # http://localhost:3000/health
 pnpm --filter @pedidos/web dev    # http://localhost:5173

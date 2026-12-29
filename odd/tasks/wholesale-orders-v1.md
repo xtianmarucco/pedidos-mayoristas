@@ -71,7 +71,7 @@ Reviewed boundary: dc50db3.
 
 ## Open assumptions
 
-- Local Postgres for T3 checks ran on host port 5435 (5432 was taken by another project container); `docker-compose.yml` unchanged.
+- Local Postgres runs on host port 5435 (`POSTGRES_PORT`, bound to 127.0.0.1) so it coexists with the `mantenimiento-equipos` container on 5432.
 
 - Postal codes per locality are seeded as known values and corrected in V2.
 - Logo file pending from the user; text header fallback.
