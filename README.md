@@ -131,3 +131,37 @@ adapters; `createApp(deps)` takes the ports so tests can pass in-memory fakes.
   without building.
 - Vitest (`test`, `test:int`) aliases `@pedidos/shared` to its sources in the API's Vitest
   configs.
+- The web app aliases `@pedidos/shared` to its sources in `apps/web/vite.config.ts`, so the dev
+  server, `vite build` and the web Vitest suite all bundle the TypeScript sources directly.
+
+## Web
+
+`pnpm --filter @pedidos/web dev` serves the app on `http://localhost:5173` (start the API too).
+UI copy is in Spanish; code is in English.
+
+| Route         | Screen                                                                     |
+| ------------- | -------------------------------------------------------------------------- |
+| `/`           | Redirects to `/orders/new`                                                 |
+| `/orders/new` | Order builder in three steps: Cliente → Productos → Resumen                |
+| `/orders`     | Orders, newest first                                                       |
+| `/orders/:id` | Order detail (customer snapshot, lines, total); PDF download arrives in T7 |
+
+Layout (`apps/web/src`): `features/{orders,customers,products,payment-methods}` hold each
+feature's API calls, presentational components and containers (pages own data fetching and
+state; components are pure props → UI); `shared/{api,ui,format,hooks}` hold the typed API client,
+atomic UI pieces and formatters; `app/` holds the shell.
+
+- **API client** (`shared/api/client.ts`): `fetch` against `/api`, validates every response with
+  the shared zod schemas and turns the `{ error }` envelope into an `ApiError` (`status`, `code`,
+  `message`, `details`); `describeApiError` maps codes to Spanish messages. Server state uses a
+  small `useApiQuery` hook (abortable, keyed reloads) instead of a query library: the app has
+  four read queries and one mutation, with no shared cache to invalidate.
+- **Price mode in the builder** (`features/orders/model/order-draft.ts`): the "Aplicar precio
+  contado" checkbox follows the selected payment method's default price mode (`CASH` ⇒
+  checked). Toggling it stores a manual override only when it differs from that default; the
+  override persists until a different payment method is selected. `POST /orders` carries
+  `priceMode` only for that manual exception, so the server applies the method default
+  otherwise.
+- **Totals** shown before confirming are a preview computed with `orderTotal` from
+  `@pedidos/shared` (10% surcharge); the API prices the order again and is the source of truth.
+- Money is formatted like the paper receipt (`$432.900,00`, `shared/format/money.ts`).

@@ -5,7 +5,9 @@ export interface StubRoute {
   /** Matched against the path after `/api`, query string included. */
   readonly path: string | RegExp;
   readonly status?: number;
-  readonly body: unknown | ((request: { url: string; body: unknown }) => unknown);
+  /** Static response body; use `respond` to compute it from the request instead. */
+  readonly body?: unknown;
+  readonly respond?: (request: { readonly url: string; readonly body: unknown }) => unknown;
 }
 
 /**
@@ -26,8 +28,7 @@ export function stubApi(routes: ReadonlyArray<StubRoute>) {
       return json(404, { error: { code: "NOT_FOUND", message: `No stub for ${method} ${url}` } });
     }
     const requestBody: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const body =
-      typeof route.body === "function" ? route.body({ url, body: requestBody }) : route.body;
+    const body = route.respond ? route.respond({ url, body: requestBody }) : route.body;
     return json(route.status ?? 200, body);
   });
   vi.stubGlobal("fetch", fetchMock);
