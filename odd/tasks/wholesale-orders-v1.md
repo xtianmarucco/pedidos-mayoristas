@@ -48,7 +48,7 @@ Out of scope: CRUD screens, filters, status management, auth.
 | #9                           | `feat/wholesale-orders-v1-05-read-api` | 04      | b250d11                            | 1032, `size:exception`                |
 | #10                          | `feat/wholesale-orders-v1-06-orders`   | 05      | e303d9b..cc513f2 + this doc update | 1588, `size:exception`                |
 
-T6/T7 continue on new child branches from `feat/wholesale-orders-v1-06-orders`.
+**Update 2026-12-29:** the user merged `feat/wholesale-orders-v1-05-read-api` into `main` directly (#11, slices 01–05) and the intermediate PRs #5–#8 into their parents. With the user's approval the strategy switched to **stacked PRs to `main`**: tracker #4 and #9 closed as already landed, #10 (orders) retargeted to `main` (diff: e303d9b..HEAD only). T6/T7 continue on new branches stacked on `feat/wholesale-orders-v1-06-orders`, each PR targeting its parent and retargeted to `main` after the parent merges.
 
 ## Tasks
 
