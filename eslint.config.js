@@ -7,7 +7,13 @@ import tseslint from "typescript-eslint";
 
 export default defineConfig(
   {
-    ignores: ["**/dist/**", "**/coverage/**", "**/node_modules/**", ".atl/**"],
+    ignores: [
+      "**/dist/**",
+      "**/coverage/**",
+      "**/node_modules/**",
+      ".atl/**",
+      "apps/api/src/generated/**",
+    ],
   },
   js.configs.recommended,
   tseslint.configs.recommended,
