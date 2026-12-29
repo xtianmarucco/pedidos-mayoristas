@@ -53,15 +53,21 @@ describe.skipIf(!databaseUrl)("database schema constraints", () => {
     ).id;
   });
 
+  // Teardown filters by the per-run suffix, never by fixture IDs: if beforeAll fails midway an
+  // ID stays undefined, and Prisma treats `{ id: undefined }` as no filter (deleting every row).
   afterAll(async () => {
     if (!prisma) return;
-    await prisma.order.deleteMany({ where: { customerId } });
-    await prisma.priceList.deleteMany({ where: { id: priceListId } });
-    await prisma.paymentMethod.deleteMany({ where: { id: paymentMethodId } });
-    await prisma.customer.deleteMany({ where: { id: customerId } });
-    await prisma.product.deleteMany({ where: { id: productId } });
-    await prisma.productCategory.deleteMany({ where: { id: categoryId } });
-    await prisma.$disconnect();
+    const ownedBySuffix = { contains: suffix };
+    try {
+      await prisma.order.deleteMany({ where: { customerName: ownedBySuffix } });
+      await prisma.priceList.deleteMany({ where: { name: ownedBySuffix } });
+      await prisma.paymentMethod.deleteMany({ where: { code: ownedBySuffix } });
+      await prisma.customer.deleteMany({ where: { name: ownedBySuffix } });
+      await prisma.product.deleteMany({ where: { name: ownedBySuffix } });
+      await prisma.productCategory.deleteMany({ where: { name: ownedBySuffix } });
+    } finally {
+      await prisma.$disconnect();
+    }
   });
 
   function createOrder(number: number, quantity = 1) {
