@@ -1,9 +1,21 @@
+import { fileURLToPath } from "node:url";
+
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      // `@pedidos/shared` exports its built `dist` by default. The web app bundles its TypeScript
+      // sources instead (dev server, `vite build` and Vitest), so it never needs a prior shared
+      // build and edits there hot-reload (same alias as the API's Vitest configs).
+      "@pedidos/shared": fileURLToPath(
+        new URL("../../packages/shared/src/index.ts", import.meta.url),
+      ),
+    },
+  },
   server: {
     // The API serves its routes at the root (`/customers`, `/orders`, ...) on port 3000 (its
     // default `PORT`). The web app calls `/api/...` so dev requests reach the API through this
