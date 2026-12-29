@@ -201,3 +201,71 @@ atomic UI pieces and formatters; `app/` holds the shell.
   Long orders continue on further pages with the column headers repeated; TOTAL closes the last
   page. The business profile is fetched once per session. To preview the layout:
   `RECEIPT_PREVIEW_PATH=/abs/path/receipt.pdf pnpm --filter @pedidos/web exec vitest run ReceiptDocument`.
+
+## Deploy on Dokploy
+
+Production runs as one Docker Compose application built on the server from this private
+repository (`docker-compose.prod.yml`): `db` (Postgres 17, named volume `pgdata`), `api` (applies
+pending migrations on every start, then serves on port 3000) and `web` (nginx on port 8080: the SPA
+plus `/api/*` proxied to the API with the prefix stripped). Only `web` gets a domain; nothing is
+published on host ports. Never push these images to a registry: the seed data holds customer
+details.
+
+1. **Prerequisites.** A Dokploy server with this GitHub repository connected through Dokploy's
+   GitHub integration (the repository stays private) and a DNS record for the chosen domain
+   pointing at the server.
+2. **Create the application.** In a Dokploy project: _Create Service → Compose_, type _Docker
+   Compose_, provider _GitHub_, this repository, branch `main`, compose path
+   `./docker-compose.prod.yml`.
+3. **Environment.** In the _Environment_ tab paste the variables of `.env.prod.example` with real
+   values. Use a long random `POSTGRES_PASSWORD` made of letters and digits only (it is embedded
+   in the database URL). Set `BASIC_AUTH_USER` and a long random `BASIC_AUTH_PASSWORD`: the API has
+   no authentication of its own and serves customer personal data, so nginx asks for this
+   username and password on the whole site (app and `/api`); `web` refuses to start without them.
+   Dokploy writes the variables to the `.env` the compose file reads.
+4. **Domain.** _Domains → Add domain_: service `web`, container port `8080`, path `/`, your host,
+   HTTPS on (Let's Encrypt). Dokploy adds the Traefik labels and attaches `web` to
+   `dokploy-network`; the compose file does not declare that network itself.
+5. **Deploy.** Press _Deploy_ and wait until `db`, `api` and `web` are healthy. The `api` logs show
+   `All migrations have been successfully applied.` (or `No pending migrations to apply.`).
+6. **First seed (once).** Open a terminal on the running `api` container from Dokploy (its
+   container terminal, shell `sh`) and run:
+
+   ```sh
+   prisma db seed
+   ```
+
+   It loads 109 customers, 71 products and the December 2026 price list and prints
+   `Seed done: ...`. From a shell on the server the equivalent is
+   `docker compose -p <app-name> -f docker-compose.prod.yml --profile seed run --rm seed`, run in
+   the application's code directory, where `<app-name>` is the compose project name Dokploy shows
+   for the application.
+
+7. **Verify.** The browser asks for the basic auth username and password; then
+   `https://<domain>/api/health` returns `{"status":"ok"}` and the app opens at
+   `https://<domain>/`. Without credentials both answer `401`.
+8. **Updates.** Merge to `main` and press _Deploy_ (or enable auto deploy). Images are rebuilt and
+   pending migrations run automatically when `api` starts; data stays in the `pgdata` volume.
+9. **Backups.** All data lives in the `pgdata` named volume. Dokploy's _Volume Backups_ can copy it
+   to an S3 destination on a schedule (enable "Stop service during backup" for a consistent copy).
+   For logical backups, run `pg_dump` from the `db` container terminal, for example
+   `pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > /tmp/pedidos.dump`, and copy the file off
+   the server.
+
+> **Warning:** the seed is idempotent but not neutral: re-running it makes the December 2026 price
+> list the only active one again (follow-up F8). Run it only for the first load unless that is what
+> you want.
+
+**Local smoke test** of the production stack (distinct project name, web published on
+`127.0.0.1:8088` through an override file, throwaway credentials in an env file outside the repo):
+
+```bash
+# smoke.override.yml: services: { web: { ports: ["127.0.0.1:8088:8080"] } }
+docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
+  --env-file smoke.env up -d --build --wait
+docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
+  --env-file smoke.env exec api prisma db seed
+curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" http://127.0.0.1:8088/api/health
+docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
+  --env-file smoke.env --profile seed down -v --rmi local
+```

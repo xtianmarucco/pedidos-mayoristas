@@ -1,0 +1,92 @@
+# Production stack for Dokploy (Docker Compose application built from this repository).
+# Values come from the environment (Dokploy's Environment tab writes them to `.env` next to this
+# file); see `.env.prod.example`. Nothing is published to the host: Dokploy's Traefik routes the
+# domain to the `web` service on port 8080, and `web` proxies `/api` to `api`.
+#
+# One-off seed (first deploy): run `prisma db seed` in the api container, or locally
+#   docker compose -f docker-compose.prod.yml --profile seed run --rm seed
+
+x-api-environment: &api-environment
+  DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?set POSTGRES_DB}?schema=public
+  PORT: "3000"
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    environment: *api-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      default:
+        # Unique name the web proxy uses, so it cannot clash with an `api` service of another
+        # stack on Dokploy's shared network.
+        aliases: [pedidos-api]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    environment:
+      # Password gate for the whole site: the API has no authentication and serves personal data.
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER}
+      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:?set BASIC_AUTH_PASSWORD}
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+  # One-off, idempotent seed (customers, products, December 2026 price list). Not started by
+  # `up`; run with `--profile seed run --rm seed`. Reuses the api image (entrypoint migrates first).
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment: *api-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["prisma", "db", "seed"]
+    restart: "no"
+
+volumes:
+  pgdata:
