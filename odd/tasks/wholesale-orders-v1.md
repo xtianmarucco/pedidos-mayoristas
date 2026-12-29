@@ -50,10 +50,21 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 ## Progress / evidence
 
-| Task | Route                                            | Commit                                              | Checks                                                                                                                                                                              | Review  |
-| ---- | ------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| T1   | delegated (writer trigger: 2+ non-trivial files) | a947042                                             | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass                                                                   | pending |
-| T2   | delegated (writer trigger: 2+ non-trivial files) | this commit (`feat(shared): add pricing domain...`) | RED: 28/28 pricing tests failed against throwing stubs; GREEN: 28/28 pass; install --frozen-lockfile, lint, typecheck, test (30 tests), build, `docker compose config -q`: all pass | pending |
+| Task | Route                                            | Commit  | Checks                                                                                                                                                                              | Review                                                                  |
+| ---- | ------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| T1   | delegated (writer trigger: 2+ non-trivial files) | a947042 | install --frozen-lockfile, lint, typecheck, test (3 files / 3 tests), build, `docker compose config -q`: all pass                                                                   | approved (high, granted; lineage review-6147461f4977d7d6, acknowledged) |
+| T2   | delegated (writer trigger: 2+ non-trivial files) | aa7e73d | RED: 28/28 pricing tests failed against throwing stubs; GREEN: 28/28 pass; install --frozen-lockfile, lint, typecheck, test (30 tests), build, `docker compose config -q`: all pass | approved (same review as T1)                                            |
+| —    | inline (one mechanical file)                     | 2fd2969 | `.atl/` ignored so the review preflight has no untracked files                                                                                                                      | approved (same review as T1)                                            |
+
+Reviewed boundary: 2fd2969.
+
+## Review follow-ups (non-blocking, from the T1+T2 review)
+
+- [ ] F1 `docker-compose.yml:8` default Postgres password does not match `.env.example` / `DATABASE_URL` (flagged by risk, readability, reliability and resilience lenses).
+- [ ] F2 `apps/api/src/server.ts` ignores `listen` errors and does not validate `PORT`.
+- [ ] F3 `apps/web/vite.config.ts:9` dev proxy config flagged as unmatched with the API (verify when T5 adds routes).
+- [ ] F4 Pricing overflow guards are untested; `DEFAULT_CASH_SURCHARGE_BPS` naming; dead test include in `packages/shared/tsconfig.json`.
+- [ ] F5 Risk suggestions on `.github/workflows/ci.yml:8-14` and `pnpm-workspace.yaml:8-19` (release-age exclusions).
 
 ## Open assumptions
 
