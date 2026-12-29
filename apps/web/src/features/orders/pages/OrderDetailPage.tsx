@@ -34,7 +34,8 @@ export function OrderDetailPage() {
           order={query.data}
           onDownloadReceipt={() => void receipt.download(query.data)}
           downloadingReceipt={receipt.pendingOrderId !== null}
-          receiptError={receipt.error}
+          // The page stays mounted when navigating between orders: show only this order's error.
+          receiptError={receipt.errorOrderId === query.data.id ? receipt.error : null}
         />
       ) : null}
     </div>

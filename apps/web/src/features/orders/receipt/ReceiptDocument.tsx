@@ -73,8 +73,21 @@ const styles = StyleSheet.create({
     borderRightWidth: 1.5,
     borderRightColor: "#000000",
   },
-  row: { flexDirection: "row", height: 12.6, paddingTop: 2 },
+  /*
+   * Rows grow with their content: a product name that wraps adds lines instead of overlapping the
+   * next row. A one-line row keeps the 12.6pt pitch of receipt 3260 (2pt + one 9.35pt text line +
+   * 1.25pt) with its text where it always was; the other cells stay vertically centered.
+   */
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 12.6,
+    paddingTop: 2,
+    paddingBottom: 1.25,
+  },
   cell: { textAlign: "center" },
+  /** Keeps long names inside their column so a wrapped line never runs into ART. or CANTIDAD. */
+  description: { textAlign: "center", paddingHorizontal: 3 },
   money: { flexDirection: "row", justifyContent: "space-between", paddingLeft: 7, paddingRight: 4 },
   totalBox: { flexDirection: "row", justifyContent: "flex-end", marginTop: 8 },
   total: {
@@ -96,7 +109,8 @@ const styles = StyleSheet.create({
     backgroundColor: BAND_COLOR,
   },
   continuation: { position: "absolute", top: 12, left: SIDE, right: SIDE },
-  continuationTitle: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
+  continuationTitle: { marginBottom: 2 },
+  pageCounter: { position: "absolute", top: 12, right: SIDE, textAlign: "right" },
 });
 
 interface ReceiptDocumentProps {
@@ -113,6 +127,14 @@ export function ReceiptDocument({ order, profile, logoSrc }: ReceiptDocumentProp
     <Document title={`Recibo ${receipt.number}`} author={receipt.business.name} language="es-AR">
       <Page size="A4" orientation="portrait" style={styles.page}>
         <ContinuationHeader receipt={receipt} />
+        {/* A top-level `Text` render prop: only there does react-pdf pass `totalPages`. */}
+        <Text
+          style={styles.pageCounter}
+          fixed
+          render={({ pageNumber, totalPages }) =>
+            pageNumber > 1 ? `Página ${pageNumber} de ${totalPages}` : ""
+          }
+        />
 
         <View style={styles.top}>
           {logoSrc ? (
@@ -162,9 +184,12 @@ export function ReceiptDocument({ order, profile, logoSrc }: ReceiptDocumentProp
 
         <TableHeader />
         {receipt.lines.map((line) => (
+          // `wrap={false}`: a row moves to the next page whole, it is never split between pages.
           <View key={line.key} style={styles.row} wrap={false}>
             <Text style={{ ...styles.cell, width: COLUMNS.code }}>{line.code}</Text>
-            <Text style={{ ...styles.cell, width: COLUMNS.description }}>{line.description}</Text>
+            <Text style={{ ...styles.description, width: COLUMNS.description }}>
+              {line.description}
+            </Text>
             <Text style={{ ...styles.cell, width: COLUMNS.quantity }}>{line.quantity}</Text>
             <Money amount={line.unitPrice} width={COLUMNS.unitPrice} />
             <Money amount={line.total} width={COLUMNS.total} />
@@ -239,7 +264,9 @@ function Money({ amount, width }: { readonly amount: string; readonly width: num
 
 /**
  * Repeated on every page after the first: receipt number, date and the column headers, so a long
- * order reads as one table. It sits in the top padding, outside the flow.
+ * order reads as one table. It sits in the top padding, outside the flow; the page counter is a
+ * separate fixed `Text` (see `ReceiptDocument`) because a `Text` nested in a `View` render prop
+ * never receives the total page count and printed nothing.
  */
 function ContinuationHeader({ receipt }: { readonly receipt: ReceiptViewModel }) {
   return (
@@ -249,15 +276,9 @@ function ContinuationHeader({ receipt }: { readonly receipt: ReceiptViewModel })
       render={({ pageNumber }) =>
         pageNumber > 1 ? (
           <>
-            <View style={styles.continuationTitle}>
-              <Text style={styles.bold}>
-                RECIBO N° {receipt.number} - {receipt.date}
-              </Text>
-              {/* Only `Text` render props receive the total page count. */}
-              <Text
-                render={({ pageNumber: page, totalPages }) => `Página ${page} de ${totalPages}`}
-              />
-            </View>
+            <Text style={{ ...styles.bold, ...styles.continuationTitle }}>
+              RECIBO N° {receipt.number} - {receipt.date}
+            </Text>
             <TableHeader />
           </>
         ) : null
