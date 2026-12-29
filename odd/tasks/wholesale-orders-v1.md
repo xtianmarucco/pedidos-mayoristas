@@ -36,7 +36,19 @@ Out of scope: CRUD screens, filters, status management, auth.
 
 ## Delivery strategy
 
-`ask-on-risk`. Forecast exceeds ~400 authored lines; chain strategy to be asked before the first PR.
+`ask-on-risk`; chain strategy chosen by the user: **feature-branch-chain**. Repository `xtianmarucco/pedidos-mayoristas` (made private; old `master`/`development` kept untouched, default branch now `main`).
+
+| PR                           | Branch                                 | Base    | Commits                            | Size                                  |
+| ---------------------------- | -------------------------------------- | ------- | ---------------------------------- | ------------------------------------- |
+| #4 tracker (draft, no-merge) | `feat/wholesale-orders-v1`             | `main`  | tracker commit                     | —                                     |
+| #5                           | `feat/wholesale-orders-v1-01-scaffold` | tracker | a947042                            | 4278 (568 authored), `size:exception` |
+| #6                           | `feat/wholesale-orders-v1-02-pricing`  | 01      | aa7e73d..c57098d                   | 461, `size:exception`                 |
+| #7                           | `feat/wholesale-orders-v1-03-schema`   | 02      | a11fa42..fdab1bd                   | 1898 (496 authored), `size:exception` |
+| #8                           | `feat/wholesale-orders-v1-04-seed`     | 03      | 403c8eb..4305192                   | 1003 (818 authored), `size:exception` |
+| #9                           | `feat/wholesale-orders-v1-05-read-api` | 04      | b250d11                            | 1032, `size:exception`                |
+| #10                          | `feat/wholesale-orders-v1-06-orders`   | 05      | e303d9b..cc513f2 + this doc update | 1588, `size:exception`                |
+
+T6/T7 continue on new child branches from `feat/wholesale-orders-v1-06-orders`.
 
 ## Tasks
 
