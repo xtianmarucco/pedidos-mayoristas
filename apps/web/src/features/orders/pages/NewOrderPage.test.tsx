@@ -48,6 +48,33 @@ async function pickCustomerAndProducts() {
   await screen.findByLabelText("Método de pago");
 }
 
+type FetchMock = ReturnType<typeof stubApi>;
+
+/** Answers the first `POST` with `first()`; every other request reaches the stubbed routes. */
+function interceptFirstPost(fetchMock: FetchMock, first: () => Promise<Response>): FetchMock {
+  const routed = fetchMock.getMockImplementation()!;
+  let intercepted = false;
+  fetchMock.mockImplementation(async (input, init) => {
+    if (init?.method === "POST" && !intercepted) {
+      intercepted = true;
+      return first();
+    }
+    return routed(input, init);
+  });
+  return fetchMock;
+}
+
+/** The first `POST` fails like a dropped connection (the server may have saved the order). */
+function failFirstPost(fetchMock: FetchMock): FetchMock {
+  return interceptFirstPost(fetchMock, () => Promise.reject(new TypeError("Failed to fetch")));
+}
+
+function postedIdempotencyKeys(fetchMock: FetchMock): Array<string | undefined> {
+  return fetchMock.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => (init?.headers as Record<string, string> | undefined)?.["Idempotency-Key"]);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -128,6 +155,72 @@ describe("NewOrderPage", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Confirmar pedido" })).toBeEnabled(),
     );
+  });
+
+  it("retries a confirmation lost to the network with the same idempotency key", async () => {
+    const fetchMock = failFirstPost(
+      stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),
+    );
+    const router = renderBuilder();
+    await pickCustomerAndProducts();
+    fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No pudimos confirmar si el pedido se guardó. Reintentá: no se va a duplicar.",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar pedido" }));
+
+    expect(await screen.findByRole("heading", { name: "Pedido N° 3261" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/orders/1");
+    const keys = postedIdempotencyKeys(fetchMock);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("uses a new idempotency key when the draft changes after a failure", async () => {
+    const fetchMock = failFirstPost(
+      stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),
+    );
+    renderBuilder();
+    await pickCustomerAndProducts();
+    fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    await screen.findByRole("alert");
+    fireEvent.change(screen.getByLabelText("Observación"), { target: { value: "Otro pedido" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar pedido" }));
+
+    await screen.findByRole("heading", { name: "Pedido N° 3261" });
+    const keys = postedIdempotencyKeys(fetchMock);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it("asks to confirm again with a new key when the API rejects a reused key", async () => {
+    const fetchMock = interceptFirstPost(
+      stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),
+      async () =>
+        Response.json(
+          { error: { code: "IDEMPOTENCY_KEY_REUSED", message: "Key reused" } },
+          { status: 422 },
+        ),
+    );
+    renderBuilder();
+    await pickCustomerAndProducts();
+    fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar pedido" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Este pedido ya se había enviado con otros datos. Revisalo y confirmá de nuevo.",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Confirmar pedido" }));
+
+    await screen.findByRole("heading", { name: "Pedido N° 3261" });
+    const keys = postedIdempotencyKeys(fetchMock);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("lets the user change the selected customer", async () => {

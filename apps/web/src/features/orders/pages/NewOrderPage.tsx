@@ -1,8 +1,8 @@
 import type { CustomerResponse } from "@pedidos/shared";
-import { useReducer, useState, type ReactNode } from "react";
+import { useReducer, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { describeApiError } from "../../../shared/api/client";
+import { ApiError, describeApiError } from "../../../shared/api/client";
 import { useApiQuery, type QueryState } from "../../../shared/api/use-api-query";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
@@ -27,6 +27,11 @@ import {
   toCreateOrderRequest,
   type OrderStep,
 } from "../model/order-draft";
+import {
+  describeSubmitError,
+  submissionAttemptFor,
+  type SubmissionAttempt,
+} from "../model/submission-attempt";
 
 const STEP_LABELS: Record<OrderStep, string> = {
   customer: "Cliente",
@@ -45,6 +50,8 @@ export function NewOrderPage() {
   const [productFilter, setProductFilter] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Last confirmation sent; a retry of the same body reuses its idempotency key.
+  const attempt = useRef<SubmissionAttempt | null>(null);
   const catalog = useApiQuery("products", fetchProductCatalog);
   const paymentMethods = useApiQuery("payment-methods", fetchPaymentMethods);
 
@@ -66,13 +73,19 @@ export function NewOrderPage() {
   async function confirm() {
     const request = toCreateOrderRequest(draft, products);
     if (request === null || submitting) return;
+    const current = submissionAttemptFor(attempt.current, request);
+    attempt.current = current;
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const order = await createOrder(request);
+      // 201 (created) and 200 (a retry the API had already saved) both carry the order.
+      const order = await createOrder(current.request, current.idempotencyKey);
       await navigate(`/orders/${order.id}`);
     } catch (error) {
-      setSubmitError(describeApiError(error));
+      if (error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_REUSED") {
+        attempt.current = null;
+      }
+      setSubmitError(describeSubmitError(error));
       setSubmitting(false);
     }
   }
