@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+
+import { describe, expect, it, vi } from "vitest";
 
 import { BusinessRuleError } from "../../common/errors.js";
 import {
@@ -8,6 +10,7 @@ import {
 } from "../../test-support/in-memory.js";
 import type { OrderCustomer, OrderProduct } from "./order-repository.js";
 import { CreateOrder, type CreateOrderInput } from "./create-order.js";
+import { createOrderRequestHash } from "./create-order-request-hash.js";
 
 const kiosco: OrderCustomer = {
   id: 7,
@@ -50,7 +53,11 @@ function setup() {
     products: [alfajor, pote, unpriced, archivedProduct],
     nextOrderNumber: 3261,
   });
-  return { orders, createOrder: new CreateOrder(orders) };
+  const createOrder = new CreateOrder(orders);
+  /** Creates with a fresh idempotency key and returns the order. */
+  const create = async (input: CreateOrderInput) =>
+    (await createOrder.execute(input, randomUUID())).order;
+  return { orders, createOrder, create };
 }
 
 const baseInput: CreateOrderInput = {
@@ -70,10 +77,10 @@ async function expectRule(promise: Promise<unknown>, code: string): Promise<void
 
 describe("CreateOrder", () => {
   it("uses the payment method's default price mode when none is given", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    const onAccount = await createOrder.execute(baseInput);
-    const cash = await createOrder.execute({
+    const onAccount = await create(baseInput);
+    const cash = await create({
       ...baseInput,
       paymentMethodId: CASH_PAYMENT_METHOD.id,
     });
@@ -83,9 +90,9 @@ describe("CreateOrder", () => {
   });
 
   it("applies a manual CASH price mode on a CURRENT_ACCOUNT order", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    const order = await createOrder.execute({ ...baseInput, priceMode: "CASH" });
+    const order = await create({ ...baseInput, priceMode: "CASH" });
 
     expect(order.priceMode).toBe("CASH");
     expect(order.paymentMethod).toEqual({
@@ -98,18 +105,18 @@ describe("CreateOrder", () => {
   });
 
   it("uses the cash surcharge from the business profile", async () => {
-    const { orders, createOrder } = setup();
+    const { orders, create } = setup();
     orders.state.cashSurchargeBps = 0;
 
-    const order = await createOrder.execute({ ...baseInput, priceMode: "CASH" });
+    const order = await create({ ...baseInput, priceMode: "CASH" });
 
     expect(order.totalCents).toBe(5 * 1_419_000 + 1_232_000);
   });
 
   it("snapshots customer and product data and keeps the request order", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    const order = await createOrder.execute({ ...baseInput, observation: "  Deliver Monday " });
+    const order = await create({ ...baseInput, observation: "  Deliver Monday " });
 
     expect(order).toMatchObject({
       number: 3261,
@@ -146,28 +153,28 @@ describe("CreateOrder", () => {
   });
 
   it("assigns consecutive order numbers", async () => {
-    const { orders, createOrder } = setup();
+    const { orders, create } = setup();
 
-    const first = await createOrder.execute(baseInput);
-    const second = await createOrder.execute(baseInput);
+    const first = await create(baseInput);
+    const second = await create(baseInput);
 
     expect([first.number, second.number]).toEqual([3261, 3262]);
     expect(orders.state.nextOrderNumber).toBe(3263);
   });
 
   it("stores a blank observation as null", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    const order = await createOrder.execute({ ...baseInput, observation: "   " });
+    const order = await create({ ...baseInput, observation: "   " });
 
     expect(order.observation).toBeNull();
   });
 
   it("rejects a product without a wholesale price and keeps the order number", async () => {
-    const { orders, createOrder } = setup();
+    const { orders, create } = setup();
 
     await expectRule(
-      createOrder.execute({ ...baseInput, items: [{ productId: unpriced.id, quantity: 1 }] }),
+      create({ ...baseInput, items: [{ productId: unpriced.id, quantity: 1 }] }),
       "PRODUCT_WITHOUT_PRICE",
     );
     expect(orders.state.orders).toHaveLength(0);
@@ -175,10 +182,10 @@ describe("CreateOrder", () => {
   });
 
   it("rejects duplicate products", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
     await expectRule(
-      createOrder.execute({
+      create({
         ...baseInput,
         items: [
           { productId: pote.id, quantity: 1 },
@@ -190,20 +197,20 @@ describe("CreateOrder", () => {
   });
 
   it("rejects an order without items", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    await expectRule(createOrder.execute({ ...baseInput, items: [] }), "EMPTY_ORDER");
+    await expectRule(create({ ...baseInput, items: [] }), "EMPTY_ORDER");
   });
 
   it.each([
     ["an unknown product", 999],
     ["an archived product", archivedProduct.id],
   ])("rejects %s", async (_label, productId) => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    const error = await createOrder
-      .execute({ ...baseInput, items: [{ productId, quantity: 1 }] })
-      .catch((caught: unknown) => caught);
+    const error = await create({ ...baseInput, items: [{ productId, quantity: 1 }] }).catch(
+      (caught: unknown) => caught,
+    );
 
     expect(error).toMatchObject({
       code: "PRODUCT_UNAVAILABLE",
@@ -215,33 +222,127 @@ describe("CreateOrder", () => {
     ["an unknown customer", 999],
     ["an archived customer", archivedCustomer.id],
   ])("rejects %s", async (_label, customerId) => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    await expectRule(createOrder.execute({ ...baseInput, customerId }), "CUSTOMER_UNAVAILABLE");
+    await expectRule(create({ ...baseInput, customerId }), "CUSTOMER_UNAVAILABLE");
   });
 
   it("rejects an unknown payment method", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
-    await expectRule(
-      createOrder.execute({ ...baseInput, paymentMethodId: 999 }),
-      "PAYMENT_METHOD_NOT_FOUND",
-    );
+    await expectRule(create({ ...baseInput, paymentMethodId: 999 }), "PAYMENT_METHOD_NOT_FOUND");
   });
 
   it("rejects orders when there is no active price list", async () => {
-    const { orders, createOrder } = setup();
+    const { orders, create } = setup();
     orders.state.activePriceListId = null;
 
-    await expectRule(createOrder.execute(baseInput), "NO_ACTIVE_PRICE_LIST");
+    await expectRule(create(baseInput), "NO_ACTIVE_PRICE_LIST");
   });
 
   it("rejects a total beyond the storable range", async () => {
-    const { createOrder } = setup();
+    const { create } = setup();
 
     await expectRule(
-      createOrder.execute({ ...baseInput, items: [{ productId: pote.id, quantity: 10_000 }] }),
+      create({ ...baseInput, items: [{ productId: pote.id, quantity: 10_000 }] }),
       "ORDER_TOTAL_TOO_LARGE",
+    );
+  });
+});
+
+describe("CreateOrder idempotency", () => {
+  const key = "6f1c2a7e-3b4d-4c5e-8f60-718293a4b5c6";
+
+  it("creates the order on a new key and stores the key", async () => {
+    const { orders, createOrder } = setup();
+
+    const result = await createOrder.execute(baseInput, key);
+
+    expect(result.replayed).toBe(false);
+    expect(result.order.number).toBe(3261);
+    expect(await orders.findByIdempotencyKey(key)).toMatchObject({
+      order: { id: result.order.id },
+      requestHash: createOrderRequestHash(baseInput),
+    });
+  });
+
+  it("replays the stored order for the same key and payload without reserving a number", async () => {
+    const { orders, createOrder } = setup();
+    const first = await createOrder.execute(baseInput, key);
+
+    const retry = await createOrder.execute(baseInput, key);
+
+    expect(retry).toEqual({ order: first.order, replayed: true });
+    expect(orders.state.orders).toHaveLength(1);
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
+
+  it("rejects a key reused with a different payload and creates nothing", async () => {
+    const { orders, createOrder } = setup();
+    await createOrder.execute(baseInput, key);
+
+    await expectRule(
+      createOrder.execute({ ...baseInput, observation: "Other order" }, key),
+      "IDEMPOTENCY_KEY_REUSED",
+    );
+    expect(orders.state.orders).toHaveLength(1);
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
+
+  it("replays the winner when a concurrent request stored the key first", async () => {
+    const { orders, createOrder } = setup();
+    const winner = await createOrder.execute(baseInput, key);
+    // The lookup ran before the winner committed: only the unique constraint catches the race.
+    vi.spyOn(orders, "findByIdempotencyKey").mockResolvedValueOnce(null);
+
+    const loser = await createOrder.execute(baseInput, key);
+
+    expect(loser).toEqual({ order: winner.order, replayed: true });
+    expect(orders.state.orders).toHaveLength(1);
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
+
+  it("rejects a racing request with a different payload", async () => {
+    const { orders, createOrder } = setup();
+    await createOrder.execute(baseInput, key);
+    vi.spyOn(orders, "findByIdempotencyKey").mockResolvedValueOnce(null);
+
+    await expectRule(
+      createOrder.execute({ ...baseInput, priceMode: "CASH" }, key),
+      "IDEMPOTENCY_KEY_REUSED",
+    );
+    expect(orders.state.nextOrderNumber).toBe(3262);
+  });
+});
+
+describe("createOrderRequestHash", () => {
+  it("ignores property order and observation whitespace", () => {
+    const reordered: CreateOrderInput = {
+      items: baseInput.items,
+      observation: "   ",
+      paymentMethodId: baseInput.paymentMethodId,
+      customerId: baseInput.customerId,
+    };
+
+    expect(createOrderRequestHash(reordered)).toBe(createOrderRequestHash(baseInput));
+    expect(createOrderRequestHash(baseInput)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("changes with the item order, which is the receipt line order", () => {
+    const swapped = { ...baseInput, items: [...baseInput.items].reverse() };
+
+    expect(createOrderRequestHash(swapped)).not.toBe(createOrderRequestHash(baseInput));
+  });
+
+  it.each<[string, Partial<CreateOrderInput>]>([
+    ["customer", { customerId: 99 }],
+    ["payment method", { paymentMethodId: 99 }],
+    ["price mode", { priceMode: "CASH" }],
+    ["observation", { observation: "Deliver Monday" }],
+    ["quantity", { items: [{ productId: pote.id, quantity: 6 }, baseInput.items[1]!] }],
+  ])("changes with the %s", (_label, change) => {
+    expect(createOrderRequestHash({ ...baseInput, ...change })).not.toBe(
+      createOrderRequestHash(baseInput),
     );
   });
 });

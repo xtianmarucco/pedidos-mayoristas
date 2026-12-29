@@ -16,13 +16,19 @@ import type { ProductCatalogRepository } from "../products/application/product-c
 import type { CatalogProduct, PriceList } from "../products/domain/product.js";
 import type {
   CreateOrderStore,
+  IdempotentOrder,
   OrderCustomer,
   OrderPage,
   OrderProduct,
   OrderRepository,
   ReservedOrderNumber,
 } from "../orders/application/order-repository.js";
-import type { NewOrder, Order, OrderSummary } from "../orders/domain/order.js";
+import {
+  DuplicateIdempotencyKeyError,
+  type NewOrder,
+  type Order,
+  type OrderSummary,
+} from "../orders/domain/order.js";
 
 export const GRIDO_BARRANQUERAS: BusinessProfile = {
   name: "GRIDO BARRANQUERAS",
@@ -108,6 +114,8 @@ export interface InMemoryOrderState {
   nextOrderNumber: number;
   cashSurchargeBps: number;
   orders: Order[];
+  /** Idempotency key and request hash per stored order id (a unique key, like the database). */
+  idempotency: Array<{ key: string; orderId: number; requestHash: string }>;
 }
 
 /**
@@ -126,17 +134,19 @@ export class InMemoryOrderRepository implements OrderRepository {
       nextOrderNumber: 1,
       cashSurchargeBps: 1000,
       orders: [],
+      idempotency: [],
       ...state,
     };
   }
 
   async transaction<T>(work: (store: CreateOrderStore) => Promise<T>): Promise<T> {
-    const { nextOrderNumber, orders } = this.state;
+    const { nextOrderNumber, orders, idempotency } = this.state;
     try {
       return await work(this.store());
     } catch (error) {
       this.state.nextOrderNumber = nextOrderNumber;
       this.state.orders = orders;
+      this.state.idempotency = idempotency;
       throw error;
     }
   }
@@ -149,6 +159,12 @@ export class InMemoryOrderRepository implements OrderRepository {
 
   async findById(id: number): Promise<Order | null> {
     return this.state.orders.find((order) => order.id === id) ?? null;
+  }
+
+  async findByIdempotencyKey(key: string): Promise<IdempotentOrder | null> {
+    const entry = this.state.idempotency.find((candidate) => candidate.key === key);
+    const order = entry && (await this.findById(entry.orderId));
+    return entry && order ? { order, requestHash: entry.requestHash } : null;
   }
 
   private store(): CreateOrderStore {
@@ -166,6 +182,9 @@ export class InMemoryOrderRepository implements OrderRepository {
       insert: async (order: NewOrder): Promise<Order> => {
         const paymentMethod = state.paymentMethods.find(({ id }) => id === order.paymentMethodId);
         if (!paymentMethod) throw new Error(`Unknown payment method ${order.paymentMethodId}`);
+        if (state.idempotency.some(({ key }) => key === order.idempotencyKey)) {
+          throw new DuplicateIdempotencyKeyError(order.idempotencyKey);
+        }
         const saved: Order = {
           id: state.orders.length + 1,
           number: order.number,
@@ -200,6 +219,10 @@ export class InMemoryOrderRepository implements OrderRepository {
             })),
         };
         state.orders = [...state.orders, saved];
+        state.idempotency = [
+          ...state.idempotency,
+          { key: order.idempotencyKey, orderId: saved.id, requestHash: order.requestHash },
+        ];
         return saved;
       },
     };

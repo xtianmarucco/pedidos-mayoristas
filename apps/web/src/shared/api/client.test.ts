@@ -44,6 +44,22 @@ describe("apiRequest", () => {
     expect(init?.headers).toMatchObject({ "Content-Type": "application/json" });
   });
 
+  it("sends extra request headers", async () => {
+    const fetchMock = stubFetch(async () => jsonResponse(201, { value: 2 }));
+
+    await apiRequest("/things", okSchema, {
+      method: "POST",
+      body: {},
+      headers: { "Idempotency-Key": "k-1" },
+    });
+
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      "Idempotency-Key": "k-1",
+    });
+  });
+
   it("maps the error envelope to an ApiError", async () => {
     stubFetch(async () =>
       jsonResponse(422, {

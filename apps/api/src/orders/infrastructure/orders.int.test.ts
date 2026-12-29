@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -38,7 +40,7 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   let prisma: PrismaClient;
   let app: ReturnType<typeof createApp>;
   let initialNextOrderNumber: number | undefined;
-  const createdOrderIds: number[] = [];
+  const createdOrderIds = new Set<number>();
 
   let customerId: number;
   let currentAccountId: number;
@@ -83,8 +85,8 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   afterAll(async () => {
     if (!prisma) return;
     try {
-      if (createdOrderIds.length > 0) {
-        await prisma.order.deleteMany({ where: { id: { in: createdOrderIds } } });
+      if (createdOrderIds.size > 0) {
+        await prisma.order.deleteMany({ where: { id: { in: [...createdOrderIds] } } });
       }
       if (initialNextOrderNumber !== undefined) {
         await prisma.businessProfile.update({
@@ -97,10 +99,24 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
     }
   });
 
-  async function postOrder(body: object) {
-    const response = await request(app).post("/orders").send(body);
-    if (response.status === 201) createdOrderIds.push(response.body.id as number);
+  /** `POST /orders` with an idempotency key (a fresh one unless given); records created ids. */
+  async function postOrder(body: object, idempotencyKey: string = randomUUID()) {
+    const response = await request(app)
+      .post("/orders")
+      .set("Idempotency-Key", idempotencyKey)
+      .send(body);
+    if (response.status === 200 || response.status === 201) {
+      createdOrderIds.add(response.body.id as number);
+    }
     return response;
+  }
+
+  async function nextOrderNumber(): Promise<number> {
+    const profile = await prisma.businessProfile.findUniqueOrThrow({
+      where: { id: 1 },
+      select: { nextOrderNumber: true },
+    });
+    return profile.nextOrderNumber;
   }
 
   it("prices receipt 3260 with the manual CASH override at $432.900", async () => {
@@ -189,5 +205,59 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
     const first = numbers[0] ?? 0;
     expect(numbers).toEqual(Array.from({ length: 10 }, (_, index) => first + index));
     expect(new Set(numbers).size).toBe(10);
+  });
+
+  describe("idempotency", () => {
+    const smallOrder = () => ({
+      customerId,
+      paymentMethodId: currentAccountId,
+      items: items.slice(0, 2),
+    });
+
+    it("replays a sequential retry without creating or numbering a second order", async () => {
+      const key = randomUUID();
+      const before = await nextOrderNumber();
+
+      const created = await postOrder(smallOrder(), key);
+      const retry = await postOrder(smallOrder(), key);
+
+      expect(created.status).toBe(201);
+      expect(retry.status).toBe(200);
+      expect(retry.headers["idempotent-replayed"]).toBe("true");
+      expect(retry.body).toEqual(created.body);
+      expect(await prisma.order.count({ where: { idempotencyKey: key } })).toBe(1);
+      expect(await nextOrderNumber()).toBe(before + 1);
+    });
+
+    it("rejects the key with another payload and keeps the counter", async () => {
+      const key = randomUUID();
+      await postOrder(smallOrder(), key);
+      const before = await nextOrderNumber();
+
+      const response = await postOrder({ ...smallOrder(), priceMode: "CASH" }, key);
+
+      expect(response.status).toBe(422);
+      expect(response.body.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+      expect(await prisma.order.count({ where: { idempotencyKey: key } })).toBe(1);
+      expect(await nextOrderNumber()).toBe(before);
+    });
+
+    it("creates exactly one order for concurrent requests with the same key", async () => {
+      const key = randomUUID();
+      const before = await nextOrderNumber();
+
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () => postOrder(smallOrder(), key)),
+      );
+
+      const statuses = responses.map((response) => response.status).sort();
+      expect(statuses).toEqual([200, 200, 200, 200, 201]);
+      const ids = new Set(responses.map((response) => response.body.id as number));
+      const numbers = new Set(responses.map((response) => response.body.number as number));
+      expect(ids.size).toBe(1);
+      expect([...numbers]).toEqual([before]);
+      expect(await prisma.order.count({ where: { idempotencyKey: key } })).toBe(1);
+      expect(await nextOrderNumber()).toBe(before + 1);
+    });
   });
 });

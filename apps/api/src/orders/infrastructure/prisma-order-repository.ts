@@ -1,13 +1,22 @@
-import type { Prisma, PrismaClient } from "../../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
 import type {
   CreateOrderStore,
+  IdempotentOrder,
   OrderCustomer,
   OrderPage,
   OrderProduct,
   OrderRepository,
   ReservedOrderNumber,
 } from "../application/order-repository.js";
-import type { NewOrder, Order, OrderSummary } from "../domain/order.js";
+import {
+  DuplicateIdempotencyKeyError,
+  type NewOrder,
+  type Order,
+  type OrderSummary,
+} from "../domain/order.js";
+
+/** Unique index on `orders.idempotencyKey` (migration `order_idempotency_key`). */
+const IDEMPOTENCY_KEY_INDEX = "orders_idempotencyKey_key";
 
 /** The business profile is a single row (CHECK `business_profile_singleton_check`). */
 const BUSINESS_PROFILE_ID = 1;
@@ -71,6 +80,16 @@ export class PrismaOrderRepository implements OrderRepository {
 
   findById(id: number): Promise<Order | null> {
     return this.prisma.order.findUnique({ where: { id }, select: orderSelect });
+  }
+
+  async findByIdempotencyKey(idempotencyKey: string): Promise<IdempotentOrder | null> {
+    const found = await this.prisma.order.findUnique({
+      where: { idempotencyKey },
+      select: { ...orderSelect, requestHash: true },
+    });
+    if (!found) return null;
+    const { requestHash, ...order } = found;
+    return { order, requestHash };
   }
 }
 
@@ -150,11 +169,44 @@ class PrismaCreateOrderStore implements CreateOrderStore {
     return { number: profile.nextOrderNumber - 1, cashSurchargeBps: profile.cashSurchargeBps };
   }
 
-  insert(order: NewOrder): Promise<Order> {
+  /**
+   * A concurrent request with the same key blocks on the unique index until the other transaction
+   * ends, then fails with P2002 here; it is reported as `DuplicateIdempotencyKeyError` and the
+   * transaction rolls back, giving its reserved number back.
+   */
+  async insert(order: NewOrder): Promise<Order> {
     const { items, ...fields } = order;
-    return this.tx.order.create({
-      data: { ...fields, items: { create: [...items] } },
-      select: orderSelect,
-    });
+    try {
+      return await this.tx.order.create({
+        data: { ...fields, items: { create: [...items] } },
+        select: orderSelect,
+      });
+    } catch (error) {
+      if (isIdempotencyKeyViolation(error)) {
+        throw new DuplicateIdempotencyKeyError(order.idempotencyKey);
+      }
+      throw error;
+    }
   }
+}
+
+/**
+ * P2002 on `orders.idempotencyKey`. With the `pg` driver adapter the violated index is reported in
+ * `meta.driverAdapterError.cause.constraint` instead of `meta.target`; both shapes are accepted.
+ */
+function isIdempotencyKeyViolation(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
+    return false;
+  }
+  const meta = error.meta as
+    | {
+        target?: unknown;
+        driverAdapterError?: {
+          cause?: { constraint?: { index?: unknown; fields?: unknown } };
+        };
+      }
+    | undefined;
+  const constraint = meta?.driverAdapterError?.cause?.constraint;
+  const names = [meta?.target, constraint?.index, constraint?.fields].flat();
+  return names.some((name) => name === "idempotencyKey" || name === IDEMPOTENCY_KEY_INDEX);
 }

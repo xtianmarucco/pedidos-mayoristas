@@ -26,6 +26,8 @@ export interface ApiRequestOptions {
   readonly method?: "GET" | "POST";
   /** Serialized as JSON. */
   readonly body?: unknown;
+  /** Extra request headers (e.g. `Idempotency-Key`). */
+  readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
 
@@ -39,7 +41,7 @@ export async function apiRequest<S extends z.ZodType>(
   schema: S,
   options: ApiRequestOptions = {},
 ): Promise<z.output<S>> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
   const init: RequestInit = { method: options.method ?? "GET", headers };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -92,6 +94,10 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   PRODUCT_UNAVAILABLE: "Algunos productos no existen o fueron archivados.",
   PRODUCT_WITHOUT_PRICE: "Algunos productos no tienen precio mayorista en la lista vigente.",
   ORDER_TOTAL_TOO_LARGE: "El total del pedido es demasiado grande.",
+  IDEMPOTENCY_KEY_REUSED:
+    "Este pedido ya se había enviado con otros datos. Revisalo y confirmá de nuevo.",
+  IDEMPOTENCY_KEY_REQUIRED: "No se pudo identificar el intento de pedido. Confirmá de nuevo.",
+  IDEMPOTENCY_KEY_INVALID: "No se pudo identificar el intento de pedido. Confirmá de nuevo.",
 };
 
 /** User-facing (Spanish) description of any error thrown while calling the API. */

@@ -1,4 +1,5 @@
 import {
+  IDEMPOTENCY_KEY_HEADER,
   orderListResponseSchema,
   orderSchema,
   type CreateOrderRequest,
@@ -18,6 +19,17 @@ export function getOrder(id: number, signal?: AbortSignal): Promise<OrderRespons
   return apiRequest(`/orders/${id}`, orderSchema, signal ? { signal } : {});
 }
 
-export function createOrder(request: CreateOrderRequest): Promise<OrderResponse> {
-  return apiRequest("/orders", orderSchema, { method: "POST", body: request });
+/**
+ * `POST /orders`. Resend the same `idempotencyKey` to retry the same request: the API answers
+ * with the order it already saved (200) instead of creating another one (201).
+ */
+export function createOrder(
+  request: CreateOrderRequest,
+  idempotencyKey: string,
+): Promise<OrderResponse> {
+  return apiRequest("/orders", orderSchema, {
+    method: "POST",
+    body: request,
+    headers: { [IDEMPOTENCY_KEY_HEADER]: idempotencyKey },
+  });
 }

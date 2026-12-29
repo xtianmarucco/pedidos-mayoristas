@@ -106,6 +106,20 @@ cash surcharge), takes the next number from `business_profile.nextOrderNumber` w
 `UPDATE ... RETURNING` (the row lock serializes concurrent orders; a rejected order keeps its
 number) and stores customer and product snapshots.
 
+`POST /orders` is idempotent and requires an `Idempotency-Key` header (a UUID; 400
+`IDEMPOTENCY_KEY_REQUIRED` / `IDEMPOTENCY_KEY_INVALID` otherwise, since the web app is its only
+client). The key and a SHA-256 of the canonical request (field order irrelevant; item order and
+the trimmed observation count) are stored on the order (`orders.idempotencyKey` is unique):
+
+- new key: the order is created, 201;
+- same key and same request (a retry): nothing is created and no number is taken; 200 with the
+  stored order and `Idempotent-Replayed: true`;
+- same key with a different request: 422 `IDEMPOTENCY_KEY_REUSED`, nothing is created.
+
+The key is looked up before any work; concurrent requests with the same key are settled by the
+unique index: the losing transaction fails on insert and rolls back (returning its reserved
+number), then the request answers with the winner (200) or 422 if its request differs.
+
 Errors always use `{ "error": { "code", "message", "details"? } }`: 400 for invalid input
 (`VALIDATION_ERROR`, `INVALID_JSON`), 404 for unknown resources, 422 for business rule
 violations and 500 (`INTERNAL_ERROR`, no internals) for anything else. Request and response
@@ -163,6 +177,14 @@ atomic UI pieces and formatters; `app/` holds the shell.
   override persists until a different payment method is selected. `POST /orders` carries
   `priceMode` only for that manual exception, so the server applies the method default
   otherwise.
+- **Safe retries** (`features/orders/model/submission-attempt.ts`): "Confirmar pedido" sends an
+  `Idempotency-Key` (v4 UUID, with a `getRandomValues` fallback for plain-http LAN access). The
+  key is bound to the exact request body: confirming the same body again (after a network error
+  or a 5xx, shown as "No pudimos confirmar si el pedido se guardó. Reintentá: no se va a
+  duplicar.") reuses it, so the API replays the saved order instead of numbering a new one; any
+  change to customer, items, payment method, price mode or observation gets a new key, and so
+  does the next confirmation after a 422 `IDEMPOTENCY_KEY_REUSED`. 201 and 200 both open the
+  order detail.
 - **Totals** shown before confirming are a preview computed with `orderTotal` from
   `@pedidos/shared` (10% surcharge); the API prices the order again and is the source of truth.
 - Money is formatted like the paper receipt (`$432.900,00`, `shared/format/money.ts`).

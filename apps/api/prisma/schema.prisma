@@ -180,6 +180,10 @@ model Order {
   customerAddress   String?
   localityName      String?
   postalCode        String?
+  /// Client-generated key (`Idempotency-Key` header): a retry with the same key returns this order.
+  idempotencyKey    String?           @unique
+  /// SHA-256 of the canonical request that created the order; a reused key must match it.
+  requestHash       String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   items             OrderItem[]

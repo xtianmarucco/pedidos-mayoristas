@@ -67,4 +67,20 @@ export interface NewOrder {
   readonly observation: string | null;
   readonly totalCents: number;
   readonly items: ReadonlyArray<NewOrderItem>;
+  /** Client-generated key that makes retries of the same request return this order. */
+  readonly idempotencyKey: string;
+  /** Hash of the request that created the order (see `createOrderRequestHash`). */
+  readonly requestHash: string;
+}
+
+/**
+ * Raised by the store when another order already holds the idempotency key: a concurrent request
+ * with the same key committed first. The transaction that raised it rolls back.
+ */
+export class DuplicateIdempotencyKeyError extends Error {
+  override readonly name = "DuplicateIdempotencyKeyError";
+
+  constructor(readonly idempotencyKey: string) {
+    super("Another order already uses this idempotency key");
+  }
 }

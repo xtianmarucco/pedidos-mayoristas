@@ -1,6 +1,7 @@
 /**
  * Application errors. The HTTP error middleware maps them to status codes:
- * `ValidationError` -> 400, `NotFoundError` -> 404, `BusinessRuleError` -> 422.
+ * `ValidationError` and `BadRequestError` -> 400, `NotFoundError` -> 404,
+ * `BusinessRuleError` -> 422.
  */
 
 export interface ValidationIssue {
@@ -16,6 +17,18 @@ export class ValidationError extends Error {
 
   constructor(readonly issues: ReadonlyArray<ValidationIssue>) {
     super("Request validation failed");
+  }
+}
+
+/** The request is malformed outside its validated body (e.g. a missing required header). */
+export class BadRequestError extends Error {
+  override readonly name = "BadRequestError";
+
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
   }
 }
 
