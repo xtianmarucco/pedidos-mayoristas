@@ -22,6 +22,7 @@ export const LOCALITIES = [
   { name: "Barranqueras", shortCode: "BQRAS", postalCode: null },
   { name: "Resistencia", shortCode: "RCIA", postalCode: "3503" },
   { name: "Puerto Vilelas", shortCode: "VILELAS", postalCode: null },
+  { name: "Margarita Belén", shortCode: "MBELEN", postalCode: null },
 ] as const;
 
 export type LocalityCode = (typeof LOCALITIES)[number]["shortCode"];

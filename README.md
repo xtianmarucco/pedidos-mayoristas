@@ -70,7 +70,7 @@ pnpm --filter @pedidos/web dev    # http://localhost:5173
   `prisma/seed/reference-data.ts`.
 
 The seed is idempotent: rows are matched by natural keys, the seeded price list becomes the only
-active one, existing customers are left untouched and the business profile never resets its
+active one, existing customers are left untouched (except backfilling a missing locality) and the business profile never resets its
 `nextOrderNumber`.
 
 Integration tests (`*.int.test.ts`) run against the database and are skipped without

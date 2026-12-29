@@ -76,6 +76,16 @@ describe.skipIf(!databaseUrl)("database seed", () => {
     }).toEqual(before);
   });
 
+  it("assigns every seeded customer a locality, including Margarita Belén", async () => {
+    const customer = await prisma.customer.findFirstOrThrow({
+      where: { name: "FRANCISCO WAISBLATT", address: "DOMINGO TOMASSI 250" },
+      include: { locality: true },
+    });
+
+    expect(customer.locality?.name).toBe("Margarita Belén");
+    expect(data.customers.filter((row) => row.localityCode === null)).toEqual([]);
+  });
+
   it("leaves exactly one active price list, the December 2026 one", async () => {
     const active = await prisma.priceList.findMany({ where: { isActive: true } });
 
