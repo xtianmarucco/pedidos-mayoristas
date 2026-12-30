@@ -49,26 +49,27 @@ Out of scope: email-based recovery, customer portal (V5), audit log of state cha
 
 ## Delivery strategy
 
-`ask-on-risk`. Forecast ~2,000–2,500 authored changed lines across ~7 tasks. Chain strategy chosen by the owner: **feature-branch-chain** (nothing reaches `main` until login is complete, so `main` and production never run an API that requires sessions with a web that cannot log in).
+`ask-on-risk`. Forecast ~2,000–2,500 authored changed lines across ~7 tasks. Chain strategy chosen by the owner: **stacked-to-main** (2026-12-30, replacing an earlier feature-branch-chain choice). Each PR merges into `main` as soon as it is reviewed.
 
-| PR                            | Branch                       | Base                      | Tasks         |
-| ----------------------------- | ---------------------------- | ------------------------- | ------------- |
-| tracker (draft, do not merge) | `feat/seller-auth`           | `main`                    | this document |
-| 1                             | `feat/seller-auth-01-api`    | `feat/seller-auth`        | A1–A4         |
-| 2                             | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api` | A5–A6         |
-| 3                             | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web` | A7            |
+Because every slice reaches `main` and production on its own, **session enforcement stays off until the last PR**: PR 1 ships the auth endpoints, users admin and seller attribution, but existing routes do not require a session yet (orders created without a session keep a null seller). PR 3 turns enforcement on and removes nginx basic auth in the same change. Between PR 2 and PR 3, production may ask for both basic auth and login; deploy them close together.
 
-Child PRs merge in order into their parent; the tracker merges into `main` only after all three are reviewed and merged.
+| PR  | Branch                       | Base (while open)                           | Tasks |
+| --- | ---------------------------- | ------------------------------------------- | ----- |
+| 1   | `feat/seller-auth-01-api`    | `main`                                      | A1–A4 |
+| 2   | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api`, then `main`      | A5–A6 |
+| 3   | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web`, then `main`      | A7    |
+
+When a PR merges, the next one is rebased onto `main` and retargeted to `main`. The local `feat/seller-auth` branch is no longer used.
 
 ## Tasks
 
 - [ ] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
-- [ ] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit, protect existing routes
+- [ ] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit (enforcement on existing routes is wired but switched on only in A7)
 - [ ] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
 - [ ] A4 Orders record the seller (API + shared schemas; list/detail expose it)
 - [ ] A5 Web: login, session handling, forced password change, logout, route guards
 - [ ] A6 Web: "Vendedores" admin page + seller in order list/detail/receipt PDF
-- [ ] A7 Deploy: remove nginx basic auth and `BASIC_AUTH_*`, secure cookie config, README (first admin, seed `cd`, auth)
+- [ ] A7 Deploy: require a session on every protected route, remove nginx basic auth and `BASIC_AUTH_*`, secure cookie config, README (first admin, seed `cd`, auth)
 
 ## Progress / evidence
 
@@ -82,4 +83,4 @@ Child PRs merge in order into their parent; the tracker merges into `main` only 
 
 ## Next step
 
-Ask the chain strategy, then A1–A4 (API) with a delegated writer.
+A1–A4 (API) on `feat/seller-auth-01-api` with a delegated writer.
