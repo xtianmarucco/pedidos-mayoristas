@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { ApiError, apiRequest, describeApiError } from "./client";
+import { ApiError, apiRequest, describeApiError, onUnauthorized } from "./client";
 
 const okSchema = z.object({ value: z.number() });
 
@@ -107,6 +107,58 @@ describe("apiRequest", () => {
     });
   });
 
+  it("sends the session cookie only to the same origin", async () => {
+    const fetchMock = stubFetch(async () => jsonResponse(200, { value: 1 }));
+
+    await apiRequest("/x", okSchema);
+
+    expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe("same-origin");
+  });
+
+  it("reads Retry-After into the error", async () => {
+    stubFetch(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: "TOO_MANY_LOGIN_ATTEMPTS", message: "Too many" } }),
+          { status: 429, headers: { "Retry-After": "600" } },
+        ),
+    );
+
+    await expect(apiRequest("/auth/login", okSchema)).rejects.toMatchObject({
+      status: 429,
+      retryAfterSeconds: 600,
+    });
+  });
+
+  it("notifies the unauthorized listener on 401", async () => {
+    stubFetch(async () =>
+      jsonResponse(401, { error: { code: "UNAUTHENTICATED", message: "Session required" } }),
+    );
+    const listener = vi.fn();
+    const unsubscribe = onUnauthorized(listener);
+
+    await expect(apiRequest("/orders", okSchema)).rejects.toMatchObject({ status: 401 });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    await expect(apiRequest("/orders", okSchema)).rejects.toMatchObject({ status: 401 });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify the unauthorized listener when the caller expects a 401", async () => {
+    stubFetch(async () =>
+      jsonResponse(401, { error: { code: "INVALID_CREDENTIALS", message: "Invalid" } }),
+    );
+    const listener = vi.fn();
+    const unsubscribe = onUnauthorized(listener);
+
+    await expect(
+      apiRequest("/auth/login", okSchema, { method: "POST", body: {}, expectUnauthorized: true }),
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    expect(listener).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
   it("lets aborts propagate untouched", async () => {
     stubFetch(async () => {
       throw new DOMException("Aborted", "AbortError");
@@ -134,6 +186,16 @@ describe("describeApiError", () => {
   it("falls back to the server message for unknown codes", () => {
     expect(describeApiError(new ApiError(422, "SOMETHING_NEW", "Something new"))).toBe(
       "No se pudo completar la operación: Something new",
+    );
+  });
+
+  it("tells how long to wait after too many login attempts", () => {
+    const error = new ApiError(429, "TOO_MANY_LOGIN_ATTEMPTS", "Too many", undefined, 540);
+    expect(describeApiError(error)).toBe(
+      "Demasiados intentos fallidos. Esperá 9 minutos e intentá de nuevo.",
+    );
+    expect(describeApiError(new ApiError(429, "TOO_MANY_LOGIN_ATTEMPTS", "Too many"))).toBe(
+      "Demasiados intentos fallidos. Esperá unos minutos e intentá de nuevo.",
     );
   });
 

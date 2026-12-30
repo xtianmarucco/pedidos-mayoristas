@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { orderSummary } from "./test/fixtures";
+import { orderSummary, sessionRoute } from "./test/fixtures";
 import { stubApi } from "./test/fetch-stub";
 import { routes } from "./routes";
 
@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe("app routes", () => {
   it("redirects / to the order builder inside the app shell", async () => {
-    stubApi([]);
+    stubApi([sessionRoute()]);
     renderAt("/");
 
     expect(await screen.findByRole("heading", { name: "Nuevo pedido" })).toBeInTheDocument();
@@ -30,7 +30,10 @@ describe("app routes", () => {
   });
 
   it("loads the order list at /orders", async () => {
-    stubApi([{ path: "/orders", body: { orders: [orderSummary], limit: 50, offset: 0 } }]);
+    stubApi([
+      sessionRoute(),
+      { path: "/orders", body: { orders: [orderSummary], limit: 50, offset: 0 } },
+    ]);
     renderAt("/orders");
 
     expect(await screen.findByRole("link", { name: "3261" })).toBeInTheDocument();
@@ -41,6 +44,7 @@ describe("app routes", () => {
 
   it("shows API errors on the order list", async () => {
     stubApi([
+      sessionRoute(),
       {
         path: "/orders",
         status: 500,
@@ -53,7 +57,7 @@ describe("app routes", () => {
   });
 
   it("shows a not-found message for unknown orders", async () => {
-    stubApi([]);
+    stubApi([sessionRoute()]);
     renderAt("/orders/999");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(

@@ -1,5 +1,9 @@
 import { NavLink, Outlet } from "react-router";
 
+import { ROLE_LABELS } from "../features/auth/labels";
+import { useCurrentUser } from "../features/auth/session/session-context";
+import { useLogout } from "../features/auth/session/use-logout";
+
 const NAV_ITEMS = [
   { to: "/orders/new", label: "Nuevo pedido" },
   { to: "/orders", label: "Pedidos" },
@@ -11,8 +15,10 @@ function navLinkClassName({ isActive }: { isActive: boolean }): string {
   return isActive ? `${base} bg-white/20 text-white` : `${base} text-sky-100 hover:bg-white/10`;
 }
 
-/** Layout: business header, main navigation and the current page. */
+/** Layout: business header, main navigation, the logged-in user and the current page. */
 export function AppShell() {
+  const user = useCurrentUser();
+  const logout = useLogout();
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="bg-sky-800 text-white">
@@ -25,6 +31,19 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
+          <div className="flex items-center gap-3 text-sm">
+            <p className="text-right leading-tight">
+              <span className="block font-medium">{user.name}</span>
+              <span className="block text-xs text-sky-100">{ROLE_LABELS[user.role]}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="rounded-lg px-3 py-2 font-medium text-sky-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
+            >
+              Salir
+            </button>
+          </div>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">

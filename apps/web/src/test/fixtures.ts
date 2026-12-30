@@ -1,10 +1,40 @@
 import type {
+  AuthUserResponse,
   CatalogProductResponse,
   CustomerResponse,
   OrderResponse,
   OrderSummaryResponse,
   PaymentMethodResponse,
 } from "@pedidos/shared";
+
+import type { StubRoute } from "./fetch-stub";
+
+export const sellerUser: AuthUserResponse = {
+  id: 2,
+  email: "ana@grido.test",
+  name: "Ana Pérez",
+  role: "SELLER",
+  mustChangePassword: false,
+};
+
+export const adminUser: AuthUserResponse = {
+  id: 1,
+  email: "carlos@grido.test",
+  name: "Carlos Gómez",
+  role: "ADMIN",
+  mustChangePassword: false,
+};
+
+/** `GET /auth/me` answering `user`, or 401 (no session) when `user` is null. */
+export function sessionRoute(user: AuthUserResponse | null = sellerUser): StubRoute {
+  return user
+    ? { path: "/auth/me", body: user }
+    : {
+        path: "/auth/me",
+        status: 401,
+        body: { error: { code: "UNAUTHENTICATED", message: "A valid session is required" } },
+      };
+}
 
 export const kioscoOne: CustomerResponse = {
   id: 7,
