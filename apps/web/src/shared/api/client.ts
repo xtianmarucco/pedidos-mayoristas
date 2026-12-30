@@ -17,18 +17,46 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details?: unknown,
+    /** Seconds the server asked to wait before retrying (`Retry-After`, sent with 429). */
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
 }
 
 export interface ApiRequestOptions {
-  readonly method?: "GET" | "POST";
+  readonly method?: "GET" | "POST" | "PATCH";
   /** Serialized as JSON. */
   readonly body?: unknown;
   /** Extra request headers (e.g. `Idempotency-Key`). */
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+  /**
+   * A 401 is an expected answer of this call (wrong credentials at login), not a lost session:
+   * the unauthorized listener is not notified.
+   */
+  readonly expectUnauthorized?: boolean;
+}
+
+type UnauthorizedListener = () => void;
+
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+
+/**
+ * Subscribes `listener` to every unexpected 401 answered by the API (the session expired or was
+ * revoked), so the app can send the user back to the login page. Returns a function that
+ * unsubscribes this listener only.
+ */
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorized(): void {
+  // A copy: a listener may unsubscribe (or subscribe another) while being notified.
+  for (const listener of [...unauthorizedListeners]) listener();
 }
 
 /**
@@ -42,7 +70,13 @@ export async function apiRequest<S extends z.ZodType>(
   options: ApiRequestOptions = {},
 ): Promise<z.output<S>> {
   const headers: Record<string, string> = { Accept: "application/json", ...options.headers };
-  const init: RequestInit = { method: options.method ?? "GET", headers };
+  // The session cookie (httpOnly) goes with same-origin requests only; the browser adds
+  // `Sec-Fetch-Site: same-origin`, which the API's cross-site check requires on writes.
+  const init: RequestInit = {
+    method: options.method ?? "GET",
+    headers,
+    credentials: "same-origin",
+  };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(options.body);
@@ -59,10 +93,11 @@ export async function apiRequest<S extends z.ZodType>(
 
   const body = await readJson(response);
   if (!response.ok) {
+    if (response.status === 401 && !options.expectUnauthorized) notifyUnauthorized();
     const envelope = errorResponseSchema.safeParse(body);
     if (envelope.success) {
       const { code, message, details } = envelope.data.error;
-      throw new ApiError(response.status, code, message, details);
+      throw new ApiError(response.status, code, message, details, retryAfter(response));
     }
     throw new ApiError(response.status, "HTTP_ERROR", `HTTP ${response.status}`);
   }
@@ -98,12 +133,39 @@ const MESSAGES_BY_CODE: Record<string, string> = {
     "Este pedido ya se había enviado con otros datos. Revisalo y confirmá de nuevo.",
   IDEMPOTENCY_KEY_REQUIRED: "No se pudo identificar el intento de pedido. Confirmá de nuevo.",
   IDEMPOTENCY_KEY_INVALID: "No se pudo identificar el intento de pedido. Confirmá de nuevo.",
+  UNAUTHENTICATED: "Tu sesión terminó. Ingresá de nuevo.",
+  INVALID_CREDENTIALS: "Email o contraseña incorrectos.",
+  PASSWORD_CHANGE_REQUIRED: "Tenés que cambiar la contraseña antes de continuar.",
+  INVALID_CURRENT_PASSWORD: "La contraseña actual es incorrecta.",
+  FORBIDDEN: "No tenés permiso para realizar esta acción.",
+  LAST_ACTIVE_ADMIN: "Tiene que quedar al menos un administrador activo.",
+  EMAIL_TAKEN: "Ya existe un usuario con ese email.",
+  CROSS_SITE_REQUEST: "El servidor rechazó la solicitud. Recargá la página e intentá de nuevo.",
 };
 
 /** User-facing (Spanish) description of any error thrown while calling the API. */
 export function describeApiError(error: unknown): string {
   if (!(error instanceof ApiError)) return "Ocurrió un error inesperado.";
+  if (error.code === "TOO_MANY_LOGIN_ATTEMPTS") return describeLoginThrottling(error);
   return MESSAGES_BY_CODE[error.code] ?? `No se pudo completar la operación: ${error.message}`;
+}
+
+function describeLoginThrottling(error: ApiError): string {
+  const wait =
+    error.retryAfterSeconds === undefined
+      ? "unos minutos"
+      : waitDescription(Math.max(1, Math.ceil(error.retryAfterSeconds / 60)));
+  return `Demasiados intentos fallidos. Esperá ${wait} e intentá de nuevo.`;
+}
+
+function waitDescription(minutes: number): string {
+  return minutes === 1 ? "1 minuto" : `${minutes} minutos`;
+}
+
+/** `Retry-After` in seconds (the API sends a delay, never an HTTP date). */
+function retryAfter(response: Response): number | undefined {
+  const value = Number(response.headers.get("Retry-After"));
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 export function isAbortError(error: unknown): boolean {

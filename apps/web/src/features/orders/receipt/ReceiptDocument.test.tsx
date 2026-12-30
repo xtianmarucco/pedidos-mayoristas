@@ -106,6 +106,13 @@ describe("ReceiptDocument", () => {
     });
   });
 
+  it("prints the seller below the business address", async () => {
+    const withSeller = { ...receipt3260Order, sellerName: "Juan Gomez", createdByUserId: 2 };
+
+    expect(pageText(extractPdfText(await render(withSeller)), 1)).toContain("VENDEDOR: JUAN GOMEZ");
+    expect(pageText(extractPdfText(await render(receipt3260Order)), 1)).not.toContain("VENDEDOR");
+  });
+
   it("renders the text header when the logo is unavailable", async () => {
     const pdf = await renderToBuffer(
       <ReceiptDocument order={receipt3260Order} profile={gridoBarranqueras} logoSrc={null} />,

@@ -68,8 +68,9 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 - [x] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
 - [x] A4 Orders record the seller (API + shared schemas; list/detail expose it)
 - [x] A4b Review follow-ups: throttle reservation, dummy-hash retry, atomic password change, admin unlock of the per-email login lockout
-- [ ] A5 Web: login, session handling, forced password change, logout, route guards
-- [ ] A6 Web: "Vendedores" admin page + seller in order list/detail/receipt PDF
+- [x] A5 Web: login, session handling, forced password change, logout, route guards
+- [x] A6 Web: "Vendedores" admin page + seller in order list/detail/receipt PDF
+- [x] A6b Review follow-ups: logout failure handling, unauthorized listeners, stable admin test
 - [ ] A7 Deploy: require a session on every protected route, remove nginx basic auth and `BASIC_AUTH_*`, secure cookie config, README (first admin, seed `cd`, auth)
 
 ## Progress / evidence
@@ -81,13 +82,19 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 | A3   | delegated | 28b77a9 | RED (`users-router.test.ts` 8 failing: routes missing) → GREEN (api 151 unit, shared 75; shared users schema tests written with the code, no RED); test:int 30 passed incl. `users.int.test.ts`; CLI exercised against the dev DB (create, duplicate email, short password, mismatch; fixture removed) and built `npm run create-admin` boots; typecheck, lint, build OK | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A4   | delegated | 15bac14 | RED (6 order tests failing) → GREEN (api 155 unit, shared 76); test:int 31 passed incl. seller recorded against the seeded DB; no leftover test users/sessions; typecheck, lint, build OK                                                                                                                                                                                | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A4b  | delegated | a90e1fc, 7dc483f, bd6297d, cf2e89d | RED→GREEN per fix: parallel login/change-password attempts reached the hasher 6/2 and 7/5 times → 2 and 5; flaky dummy hash kept failing → retried; failed session revocation left the new password → rolled back; admin reset/reactivation left the seller at 429 → 200. api 164 unit; test:int 32 passed incl. Prisma `changePassword` (written after the change, no RED); typecheck, lint, test, build OK | high (auth), granted, approved and acknowledged (lineage review-62728101e395af6c) |
+| A5   | delegated | e9eb209 | RED (client 5 + auth flow 11 failing) → GREEN (web 134 passed, 1 skipped); existing route tests now stub `GET /auth/me`; typecheck, lint, test (shared 76, api 164), build OK. Smoke through the Vite proxy: 401 without session, login, `Origin`-only write accepted (proxy keeps `Host`), `Sec-Fetch-Site: cross-site` rejected 403. ~966 lines (≈45% tests): over the 400-line heuristic as one coherent auth unit | A5–A6 reviewed together: high (auth), granted, approved and acknowledged (lineage review-666ace495ea26750) |
+| A6   | delegated | 52f9e20 | RED (shared 2, orders 4, users admin 10 failing) → GREEN (shared 78, web 149 passed, 1 skipped); typecheck, lint, test (api 164), build OK; receipt with seller rendered and checked visually. Smoke (dev DB, `AUTH_REQUIRED=false`): `create-admin` → admin creates seller (temp password) → seller login, 403 `PASSWORD_CHANGE_REQUIRED` until changed → order 3264 shows `sellerName` in list and detail; smoke users 59/60 and order 348 deleted afterwards. ~857 lines (≈45% tests) | A5–A6 reviewed together: high (auth), granted, approved and acknowledged (lineage review-666ace495ea26750) |
+| A6b  | delegated | 896f150, 2332fcf, 639cda7 | RED→GREEN: second unauthorized listener never notified (1 failing) → Set of listeners; logout pending/500/network tests failing (3) → session cleared only on success or 401, "Salir" disabled while pending, Spanish error shown. Pre-existing race fixed alongside: the logout test matched "Vendedor"/"Ana Pérez" in the orders table, now scoped to the app header. Admin deactivate/reactivate test now waits for enabled actions (no deterministic RED: timing race); users-admin 10/10 runs and auth-flow 8/8 runs green. typecheck, lint, test (shared 78, api 164, web 154 passed + 1 skipped), build OK | high (auth), granted, approved and acknowledged (lineage review-54701233e1f421e7) |
 
 ## Open assumptions
 
 - Hashing uses Node's built-in `crypto.argon2` (argon2id, m=19456 KiB, t=2, p=1); verified present in `node:24-bookworm-slim` (v24.24.0), so no native npm module or `allowBuilds` change. Requires Node >= 24.7.
 - `AUTH_REQUIRED` (default `false`) and `TRUST_PROXY` (default `2`) are documented in `apps/api/.env.example`; `docker-compose.prod.yml` / `.env.prod.example` must pass `AUTH_REQUIRED=true` in A7.
 - Temporary passwords are generated by the API (12 chars, no look-alikes) and returned once by `POST /users` and `POST /users/:id/reset-password`. `create-admin` sets the typed password without forcing a change. Production: `npm run create-admin` in `/app/apps/api` of the API container.
-- `sellerName` / `createdByUserId` are `nullable().optional()` in `@pedidos/shared` so the untouched web fixtures still typecheck; A6 should make them required once the web fixtures include them.
+- `sellerName` / `createdByUserId` are required-but-nullable in `@pedidos/shared` since A6 (the API always sends both).
+- Web: the session is read with `GET /auth/me`; any 401 (except wrong credentials at login) returns to `/login`, which then goes back to the requested page. The Vite dev proxy keeps the original `Host` (`changeOrigin: false`), like nginx, so the API's `Origin`/`Host` fallback check passes. UI copy keeps the existing voseo style.
+- Web limitation: an admin editing their own name or role keeps the old values in the header until the next reload; demoting oneself makes later `/users` calls answer 403 (shown as a permission message).
+- The A6 smoke test used order number 3264 in the local dev DB (order deleted afterwards).
 - Session cookie is `pm_session`; login throttling: 5 failures per email (from any IP) and 20 per IP per 15 minutes (in memory). Each attempt is counted when it starts and given back on success, so parallel guesses cannot exceed the limits. Accepted tradeoff (owner): anyone who knows a seller's email can keep it locked out; an admin unlocks it by resetting the password or reactivating the account.
 
 - Session lifetime: 7 days, refreshed on use; the owner can ask for shorter.
@@ -95,7 +102,20 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Next step
 
-A1–A4 done and reviewed on `feat/seller-auth-01-api`; A4b fixed the four advisory warnings below and was reviewed. Owner decides on the A4b advisory findings, then PR 1 and A5–A6 on `feat/seller-auth-02-web`.
+PR 1 (A1–A4b) merged. A5–A6 committed and reviewed on `feat/seller-auth-02-web` (e9eb209, 52f9e20). A6b fixed the three A5–A6 advisory warnings (896f150, 2332fcf, 639cda7); A6b reviewed and approved. Then PR 2 and A7 on `feat/seller-auth-03-deploy`.
+
+### Advisory review findings (non-blocking, A6b)
+
+- "Salir" stays disabled with no timeout if `POST /auth/logout` hangs (`apps/web/src/app/AppShell.tsx:52`).
+- The forced password-change page logout failure/pending path has no test of its own (`apps/web/src/features/auth/pages/ChangePasswordPage.tsx:43-48`).
+- Suggestions only: `pending` contract and `logout` doc wording in `use-logout.ts`; the logout error alert stays visible across navigation.
+
+### Advisory review findings (non-blocking, A5–A6)
+
+- Fixed in 2332fcf: Logout swallows any failure of `POST /auth/logout` and clears only client state, so the server session can stay valid on a shared device (`apps/web/src/features/auth/session/use-logout.ts:13-19`).
+- Fixed in 896f150: `onUnauthorized` stores a single module-level listener while reading like a subscription API (`apps/web/src/shared/api/client.ts:43-53`).
+- Fixed in 639cda7: Deactivate/reactivate admin test can be flaky: it does not wait for the PATCH to settle before the next click (`apps/web/src/features/users/users-admin.test.tsx:202-215`).
+- Suggestions only: receipt test selects routes by position; `VALIDATION_ERROR` always mentions name/email; a session expiry mid-order drops the order draft.
 
 ### Advisory review findings (non-blocking, A4b)
 

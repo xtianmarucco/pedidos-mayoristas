@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../../../routes";
 import { stubApi } from "../../../test/fetch-stub";
-import { order, orderSummary } from "../../../test/fixtures";
+import { order, orderSummary, sessionRoute } from "../../../test/fixtures";
 import { gridoBarranqueras } from "../../../test/receipt-3260";
 import { resetBusinessProfileCache } from "../../business-profile/api";
 import { renderReceiptPdf } from "../receipt/render-receipt";
@@ -15,6 +15,7 @@ vi.mock("../receipt/render-receipt", () => ({
 }));
 
 const apiRoutes = [
+  sessionRoute(),
   { path: "/orders", body: { orders: [orderSummary], limit: 50, offset: 0 } },
   { path: "/orders/1", body: order },
   { path: "/business-profile", body: gridoBarranqueras },
@@ -87,7 +88,7 @@ describe("receipt download", () => {
   });
 
   it("explains a missing business profile", async () => {
-    stubApi(apiRoutes.slice(0, 2));
+    stubApi(apiRoutes.slice(0, 3));
     renderAt("/orders/1");
 
     fireEvent.click(await screen.findByRole("button", { name: "Descargar PDF" }));

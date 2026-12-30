@@ -36,6 +36,8 @@ export interface ReceiptViewModel {
     readonly postalCode: string;
   };
   readonly observation: string;
+  /** Seller name in uppercase; null for orders taken before seller accounts (no line printed). */
+  readonly seller: string | null;
   /** Payment method name in uppercase (`CUENTA CORRIENTE`). */
   readonly paymentMethod: string;
   readonly lines: ReadonlyArray<ReceiptLine>;
@@ -64,6 +66,7 @@ export function toReceiptViewModel(
       postalCode: order.postalCode ?? "",
     },
     observation: order.observation ?? "",
+    seller: order.sellerName === null ? null : order.sellerName.toLocaleUpperCase("es-AR"),
     paymentMethod: order.paymentMethod.name.toLocaleUpperCase("es-AR"),
     lines: order.items.map((item) => ({
       key: item.id,

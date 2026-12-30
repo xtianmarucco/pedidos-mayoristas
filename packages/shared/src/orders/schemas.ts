@@ -76,11 +76,8 @@ export const orderSummarySchema = z.object({
   totalCents: z.number(),
   fulfillmentStatus: fulfillmentStatusSchema,
   paymentStatus: paymentStatusSchema,
-  /**
-   * Seller name snapshot; null for orders created without a session. The API always sends it;
-   * optional only until the web fixtures include it (seller-auth A6).
-   */
-  sellerName: z.string().nullable().optional(),
+  /** Seller name snapshot; null for orders created without a session (older orders). */
+  sellerName: z.string().nullable(),
 });
 
 export const orderItemSchema = z.object({
@@ -105,8 +102,8 @@ export const orderSchema = orderSummarySchema.extend({
   postalCode: z.string().nullable(),
   priceListId: z.number(),
   observation: z.string().nullable(),
-  /** User who created the order; null without a session. Optional like `sellerName`. */
-  createdByUserId: z.number().nullable().optional(),
+  /** User who created the order; null without a session (older orders). */
+  createdByUserId: z.number().nullable(),
   items: z.array(orderItemSchema),
 });
 

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { createOrderRequestSchema, listOrdersQuerySchema, orderSummarySchema } from "./schemas.js";
+import {
+  createOrderRequestSchema,
+  listOrdersQuerySchema,
+  orderSchema,
+  orderSummarySchema,
+} from "./schemas.js";
 
 const validOrder = {
   customerId: 1,
@@ -93,5 +98,26 @@ describe("orderSummarySchema seller", () => {
   it("accepts a seller name or null for orders created without a session", () => {
     expect(orderSummarySchema.parse({ ...summary, sellerName: "Ana" }).sellerName).toBe("Ana");
     expect(orderSummarySchema.parse({ ...summary, sellerName: null }).sellerName).toBeNull();
+  });
+
+  it("requires the seller name: the API always sends it", () => {
+    expect(orderSummarySchema.safeParse(summary).success).toBe(false);
+  });
+
+  it("requires the creating user (or null) on a full order", () => {
+    const fullOrder = {
+      ...summary,
+      sellerName: null,
+      customerId: 7,
+      customerAddress: null,
+      localityName: null,
+      postalCode: null,
+      priceListId: 1,
+      observation: null,
+      items: [],
+    };
+    expect(orderSchema.safeParse(fullOrder).success).toBe(false);
+    expect(orderSchema.parse({ ...fullOrder, createdByUserId: null }).createdByUserId).toBeNull();
+    expect(orderSchema.parse({ ...fullOrder, createdByUserId: 9 }).createdByUserId).toBe(9);
   });
 });

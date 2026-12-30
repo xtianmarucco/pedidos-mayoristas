@@ -3,7 +3,14 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { stubApi, type StubRoute } from "../../../test/fetch-stub";
-import { kioscoOne, kioscoSol, order, paymentMethods, products } from "../../../test/fixtures";
+import {
+  kioscoOne,
+  kioscoSol,
+  order,
+  paymentMethods,
+  products,
+  sessionRoute,
+} from "../../../test/fixtures";
 import { routes } from "../../../routes";
 
 const catalog = {
@@ -13,6 +20,7 @@ const catalog = {
 
 function readRoutes(extra: StubRoute[] = []): StubRoute[] {
   return [
+    sessionRoute(),
     ...extra,
     {
       path: /^\/customers(\?|$)/,
@@ -26,9 +34,11 @@ function readRoutes(extra: StubRoute[] = []): StubRoute[] {
   ];
 }
 
-function renderBuilder() {
+/** Renders the builder and waits for the session check to show it. */
+async function renderBuilder() {
   const router = createMemoryRouter(routes, { initialEntries: ["/orders/new"] });
   render(<RouterProvider router={router} />);
+  await screen.findByLabelText("Buscar cliente");
   return router;
 }
 
@@ -84,7 +94,7 @@ describe("NewOrderPage", () => {
     const fetchMock = stubApi(
       readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }]),
     );
-    const router = renderBuilder();
+    const router = await renderBuilder();
 
     expect(screen.getByRole("list", { name: "Pasos del pedido" })).toBeInTheDocument();
     await pickCustomerAndProducts();
@@ -120,7 +130,7 @@ describe("NewOrderPage", () => {
     const fetchMock = stubApi(
       readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }]),
     );
-    renderBuilder();
+    await renderBuilder();
     await pickCustomerAndProducts();
 
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "1" } });
@@ -143,7 +153,7 @@ describe("NewOrderPage", () => {
         },
       ]),
     );
-    renderBuilder();
+    await renderBuilder();
     await pickCustomerAndProducts();
 
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
@@ -161,7 +171,7 @@ describe("NewOrderPage", () => {
     const fetchMock = failFirstPost(
       stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),
     );
-    const router = renderBuilder();
+    const router = await renderBuilder();
     await pickCustomerAndProducts();
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
 
@@ -185,7 +195,7 @@ describe("NewOrderPage", () => {
       stubApi(readRoutes([{ method: "POST", path: "/orders", status: 200, body: order }])),
       async () => Response.json({ unexpected: true }, { status: 201 }),
     );
-    const router = renderBuilder();
+    const router = await renderBuilder();
     await pickCustomerAndProducts();
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
 
@@ -206,7 +216,7 @@ describe("NewOrderPage", () => {
     const fetchMock = failFirstPost(
       stubApi(readRoutes([{ method: "POST", path: "/orders", status: 201, body: order }])),
     );
-    renderBuilder();
+    await renderBuilder();
     await pickCustomerAndProducts();
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
 
@@ -230,7 +240,7 @@ describe("NewOrderPage", () => {
           { status: 422 },
         ),
     );
-    renderBuilder();
+    await renderBuilder();
     await pickCustomerAndProducts();
     fireEvent.change(screen.getByLabelText("Método de pago"), { target: { value: "2" } });
 
@@ -248,7 +258,7 @@ describe("NewOrderPage", () => {
 
   it("lets the user change the selected customer", async () => {
     stubApi(readRoutes());
-    renderBuilder();
+    await renderBuilder();
 
     fireEvent.change(screen.getByLabelText("Buscar cliente"), { target: { value: "kiosco" } });
     fireEvent.click(await screen.findByRole("button", { name: /KIOSCO ONE/ }));
