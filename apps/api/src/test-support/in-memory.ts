@@ -248,11 +248,15 @@ export class InMemoryOrderRepository implements OrderRepository {
 
 /** Readable stand-in for argon2: fast and deterministic, for tests only. */
 export class FakePasswordHasher implements PasswordHasher {
+  /** Password checks that reached the hasher, so tests can see what throttling let through. */
+  verifications = 0;
+
   async hash(password: string): Promise<string> {
     return `fake-hash:${password}`;
   }
 
   async verify(passwordHash: string, password: string): Promise<boolean> {
+    this.verifications += 1;
     return passwordHash === `fake-hash:${password}`;
   }
 }

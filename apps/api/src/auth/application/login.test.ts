@@ -25,7 +25,7 @@ async function setup() {
     windowMs: 60_000,
   });
   const login = new Login(store, hasher, limiter, () => now);
-  return { store, seller, login };
+  return { store, hasher, seller, login };
 }
 
 const attempt = (password: string, email = "ana@example.com") => ({
@@ -79,5 +79,17 @@ describe("Login", () => {
     await expect(login.execute(attempt("correct-password"))).rejects.toBeInstanceOf(
       TooManyRequestsError,
     );
+  });
+
+  it("lets no more parallel guesses reach the password check than the limit allows", async () => {
+    const { hasher, login } = await setup();
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 6 }, (_, i) => login.execute(attempt(`wrong-${i}`))),
+    );
+
+    expect(hasher.verifications).toBe(2);
+    const reasons = results.map((result) => result.status === "rejected" && result.reason);
+    expect(reasons.filter((reason) => reason instanceof TooManyRequestsError)).toHaveLength(4);
   });
 });

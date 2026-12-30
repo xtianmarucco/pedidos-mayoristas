@@ -31,12 +31,13 @@ export class ChangePassword {
       throw new UnauthorizedError("UNAUTHENTICATED", "A valid session is required");
     }
     const { email } = credentials.user;
-    this.limiter.assertAllowed(input.clientIp, email, this.now());
+    // Counted as a failure from here on (before the next `await`) until it succeeds.
+    this.limiter.beginAttempt(input.clientIp, email, this.now());
 
     if (!(await this.hasher.verify(credentials.passwordHash, input.currentPassword))) {
-      this.limiter.recordFailure(input.clientIp, email, this.now());
       throw new BusinessRuleError("INVALID_CURRENT_PASSWORD", "The current password is incorrect");
     }
+    this.limiter.recordSuccess(input.clientIp, email, this.now());
 
     const passwordHash = await this.hasher.hash(input.newPassword);
     const user = await this.auth.setPassword(input.userId, passwordHash, false);

@@ -37,17 +37,17 @@ export class Login {
   ) {}
 
   async execute({ email, password, clientIp }: LoginInput): Promise<LoginResult> {
-    this.limiter.assertAllowed(clientIp, email, this.now());
+    // Counted as a failure from here on (before any `await`) until it succeeds.
+    this.limiter.beginAttempt(clientIp, email, this.now());
 
     const credentials = await this.auth.findCredentialsByEmail(email);
     const passwordMatches = credentials
       ? await this.hasher.verify(credentials.passwordHash, password)
       : await this.verifyAgainstDummy(password);
     if (!credentials || !passwordMatches || !credentials.active) {
-      this.limiter.recordFailure(clientIp, email, this.now());
       throw invalidCredentials();
     }
-    this.limiter.recordSuccess(email);
+    this.limiter.recordSuccess(clientIp, email, this.now());
 
     const now = this.now();
     await this.auth.deleteExpiredSessions(now);

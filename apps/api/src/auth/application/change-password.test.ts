@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { TooManyRequestsError } from "../../common/errors.js";
 import { FakePasswordHasher, InMemoryUserStore } from "../../test-support/in-memory.js";
 import { ChangePassword } from "./change-password.js";
 import { LoginRateLimiter } from "./login-rate-limiter.js";
@@ -66,5 +67,26 @@ describe("ChangePassword", () => {
       user: { mustChangePassword: true },
     });
     expect(store.sessions).toHaveLength(2);
+  });
+
+  it("lets no more parallel wrong current passwords reach the check than the limit allows", async () => {
+    const { hasher, user, changePassword } = await setup();
+    hasher.verifications = 0;
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 7 }, (_, i) =>
+        changePassword.execute({
+          userId: user.id,
+          currentTokenHash: "current",
+          clientIp: "1.1.1.1",
+          currentPassword: `wrong-${i}`,
+          newPassword: "my-new-password",
+        }),
+      ),
+    );
+
+    expect(hasher.verifications).toBe(5);
+    const reasons = results.map((result) => result.status === "rejected" && result.reason);
+    expect(reasons.filter((reason) => reason instanceof TooManyRequestsError)).toHaveLength(2);
   });
 });
