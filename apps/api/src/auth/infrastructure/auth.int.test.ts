@@ -29,7 +29,7 @@ describe.skipIf(!databaseUrl)("auth (database)", () => {
 
   beforeAll(async () => {
     prisma = createPrismaClient(databaseUrl ?? "");
-    app = createApp(createPrismaDependencies(prisma), { authRequired: true });
+    app = createApp(createPrismaDependencies(prisma));
     userId = (
       await prisma.user.create({
         data: {

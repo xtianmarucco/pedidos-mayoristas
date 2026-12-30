@@ -7,11 +7,12 @@ import { createApp } from "../../app.js";
 import {
   CURRENT_ACCOUNT_PAYMENT_METHOD,
   createTestDependencies,
-  FakePasswordHasher,
   InMemoryOrderRepository,
 } from "../../test-support/in-memory.js";
+import { signedIn } from "../../test-support/session.js";
 
-function setup() {
+/** The app with a signed-in seller, "Ana Pérez" (user 1), on every request. */
+async function setup() {
   const orders = new InMemoryOrderRepository({
     customers: [
       {
@@ -30,12 +31,14 @@ function setup() {
     ],
     nextOrderNumber: 3261,
   });
-  return { orders, app: createApp(createTestDependencies({ orders })) };
+  const deps = createTestDependencies({ orders });
+  const app = await signedIn(createApp(deps), deps.auth, { name: "Ana Pérez" });
+  return { orders, app };
 }
 
 /** `POST /orders` with an idempotency key (a fresh one unless given). */
 function postOrder(
-  app: ReturnType<typeof setup>["app"],
+  app: Awaited<ReturnType<typeof setup>>["app"],
   payload: object,
   key: string = randomUUID(),
 ) {
@@ -51,7 +54,7 @@ const body = {
 
 describe("POST /orders", () => {
   it("creates the order and answers 201 with the full order", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await postOrder(app, body);
 
@@ -72,8 +75,8 @@ describe("POST /orders", () => {
       fulfillmentStatus: "PENDING",
       paymentStatus: "UNPAID",
       observation: null,
-      createdByUserId: null,
-      sellerName: null,
+      createdByUserId: 1,
+      sellerName: "Ana Pérez",
       totalCents: 2_580_000,
       items: [
         {
@@ -91,7 +94,7 @@ describe("POST /orders", () => {
   });
 
   it("answers 400 with issue paths for an invalid body", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
 
     const response = await postOrder(app, {
       ...body,
@@ -111,7 +114,7 @@ describe("POST /orders", () => {
   });
 
   it("answers 400 when the body is missing", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await request(app).post("/orders").set("Idempotency-Key", randomUUID());
 
@@ -120,7 +123,7 @@ describe("POST /orders", () => {
   });
 
   it("answers 422 when a product has no wholesale price", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await postOrder(app, { ...body, items: [{ productId: 2, quantity: 1 }] });
 
@@ -139,7 +142,7 @@ describe("POST /orders idempotency", () => {
   const key = "6f1c2a7e-3b4d-4c5e-8f60-718293a4b5c6";
 
   it("answers 400 IDEMPOTENCY_KEY_REQUIRED without the header and creates nothing", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
 
     const response = await request(app).post("/orders").send(body);
 
@@ -149,7 +152,7 @@ describe("POST /orders idempotency", () => {
   });
 
   it("answers 400 IDEMPOTENCY_KEY_INVALID when the key is not a UUID", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
 
     const response = await postOrder(app, body, "retry-1");
 
@@ -159,7 +162,7 @@ describe("POST /orders idempotency", () => {
   });
 
   it("replays a retry with 200, the same order and Idempotent-Replayed", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
     const created = await postOrder(app, body, key);
 
     const retry = await postOrder(app, body, key);
@@ -175,7 +178,7 @@ describe("POST /orders idempotency", () => {
   });
 
   it("answers 422 IDEMPOTENCY_KEY_REUSED for the same key with another payload", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
     await postOrder(app, body, key);
 
     const response = await postOrder(app, { ...body, observation: "Another order" }, key);
@@ -185,7 +188,7 @@ describe("POST /orders idempotency", () => {
     expect(orders.state.orders).toHaveLength(1);
   });
   it("normalizes the key: an uppercase UUID is stored lowercased and replays in any case", async () => {
-    const { app, orders } = setup();
+    const { app, orders } = await setup();
 
     const created = await postOrder(app, body, ` ${key.toUpperCase()} `);
     const lowercaseRetry = await postOrder(app, body, key);
@@ -208,7 +211,7 @@ describe("POST /orders idempotency", () => {
 
 describe("GET /orders", () => {
   it("lists order summaries newest first with the page", async () => {
-    const { app } = setup();
+    const { app } = await setup();
     await postOrder(app, body);
     await postOrder(app, body);
 
@@ -229,14 +232,14 @@ describe("GET /orders", () => {
           totalCents: 2_580_000,
           fulfillmentStatus: "PENDING",
           paymentStatus: "UNPAID",
-          sellerName: null,
+          sellerName: "Ana Pérez",
         },
       ],
     });
   });
 
   it("answers 400 for a limit above 200", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await request(app).get("/orders").query({ limit: "201" });
 
@@ -247,7 +250,7 @@ describe("GET /orders", () => {
 
 describe("GET /orders/:id", () => {
   it("returns the full order", async () => {
-    const { app } = setup();
+    const { app } = await setup();
     const created = await postOrder(app, body);
 
     const response = await request(app).get(`/orders/${created.body.id}`);
@@ -257,7 +260,7 @@ describe("GET /orders/:id", () => {
   });
 
   it("answers 404 for a missing order", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await request(app).get("/orders/999");
 
@@ -268,7 +271,7 @@ describe("GET /orders/:id", () => {
   });
 
   it("answers 400 for a non-integer id", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await request(app).get("/orders/abc");
 
@@ -282,38 +285,26 @@ describe("GET /orders/:id", () => {
 
 describe("orders record the seller", () => {
   it("snapshots the logged-in user as the seller, in the detail and the list", async () => {
-    const orders = setup().orders;
-    const deps = createTestDependencies({ orders });
-    const seller = await deps.auth.addUser({
-      email: "ana@example.com",
-      name: "Ana Pérez",
-      role: "SELLER",
-      passwordHash: await new FakePasswordHasher().hash("seller-password"),
-      mustChangePassword: false,
-    });
-    const app = createApp(deps);
-    const login = await request(app)
-      .post("/auth/login")
-      .send({ email: "ana@example.com", password: "seller-password" });
-    const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+    const { app } = await setup();
 
-    const created = await request(app)
-      .post("/orders")
-      .set("Cookie", cookie)
-      .set("Idempotency-Key", randomUUID())
-      .send(body);
+    const created = await postOrder(app, body);
 
     expect(created.status).toBe(201);
-    expect(created.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
+    expect(created.body).toMatchObject({ createdByUserId: 1, sellerName: "Ana Pérez" });
     const list = await request(app).get("/orders");
     expect(list.body.orders[0]).toMatchObject({ sellerName: "Ana Pérez" });
   });
 
-  it("leaves the seller empty for an order created without a session", async () => {
-    const { app } = setup();
+  it("creates no order without a session", async () => {
+    const orders = new InMemoryOrderRepository();
+    const app = createApp(createTestDependencies({ orders }));
 
-    const created = await postOrder(app, body);
+    const response = await request(app)
+      .post("/orders")
+      .set("Idempotency-Key", randomUUID())
+      .send(body);
 
-    expect(created.body).toMatchObject({ createdByUserId: null, sellerName: null });
+    expect(response.status).toBe(401);
+    expect(orders.state.orders).toHaveLength(0);
   });
 });

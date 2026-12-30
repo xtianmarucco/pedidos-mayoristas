@@ -3,8 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import { createApp } from "./app.js";
 import { createTestDependencies } from "./test-support/in-memory.js";
+import { signedIn } from "./test-support/session.js";
 
 const app = () => createApp(createTestDependencies());
+
+async function signedInApp(deps = createTestDependencies()) {
+  return signedIn(createApp(deps), deps.auth);
+}
 
 describe("GET /health", () => {
   it("responds with an ok status", async () => {
@@ -17,7 +22,7 @@ describe("GET /health", () => {
 
 describe("error mapping", () => {
   it("answers 404 with the error envelope for an unknown route", async () => {
-    const response = await request(app()).get("/nope");
+    const response = await request(await signedInApp()).get("/nope");
 
     expect(response.status).toBe(404);
     expect(response.body).toEqual({
@@ -41,7 +46,7 @@ describe("error mapping", () => {
     const failing = createTestDependencies();
     failing.paymentMethods.list = () => Promise.reject(new Error("connection refused at 10.0.0.1"));
 
-    const response = await request(createApp(failing)).get("/payment-methods");
+    const response = await request(await signedInApp(failing)).get("/payment-methods");
 
     expect(response.status).toBe(500);
     expect(response.body).toEqual({

@@ -6,10 +6,14 @@ import {
   createTestDependencies,
   InMemoryBusinessProfileRepository,
 } from "../../test-support/in-memory.js";
+import { signedIn } from "../../test-support/session.js";
 
 describe("GET /business-profile", () => {
   it("returns the receipt header data", async () => {
-    const response = await request(createApp(createTestDependencies())).get("/business-profile");
+    const deps = createTestDependencies();
+    const app = await signedIn(createApp(deps), deps.auth);
+
+    const response = await request(app).get("/business-profile");
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -24,7 +28,9 @@ describe("GET /business-profile", () => {
       businessProfile: new InMemoryBusinessProfileRepository(null),
     });
 
-    const response = await request(createApp(deps)).get("/business-profile");
+    const app = await signedIn(createApp(deps), deps.auth);
+
+    const response = await request(app).get("/business-profile");
 
     expect(response.status).toBe(404);
     expect(response.body.error.code).toBe("NOT_FOUND");

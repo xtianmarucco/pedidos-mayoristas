@@ -3,10 +3,14 @@ import { describe, expect, it } from "vitest";
 
 import { createApp } from "../../app.js";
 import { createTestDependencies } from "../../test-support/in-memory.js";
+import { signedIn } from "../../test-support/session.js";
 
 describe("GET /payment-methods", () => {
   it("lists payment methods with their default price mode", async () => {
-    const response = await request(createApp(createTestDependencies())).get("/payment-methods");
+    const deps = createTestDependencies();
+    const app = await signedIn(createApp(deps), deps.auth);
+
+    const response = await request(app).get("/payment-methods");
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({

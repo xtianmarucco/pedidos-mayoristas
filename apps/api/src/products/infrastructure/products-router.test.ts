@@ -6,6 +6,7 @@ import {
   createTestDependencies,
   InMemoryProductCatalogRepository,
 } from "../../test-support/in-memory.js";
+import { signedIn } from "../../test-support/session.js";
 import type { CatalogProduct, PriceList } from "../domain/product.js";
 
 const priceList: PriceList = {
@@ -34,9 +35,10 @@ describe("GET /products", () => {
   it("lists products with the active price list", async () => {
     const products = new InMemoryProductCatalogRepository(priceList, [pote, unitItem]);
 
-    const response = await request(createApp(createTestDependencies({ products }))).get(
-      "/products",
-    );
+    const deps = createTestDependencies({ products });
+    const app = await signedIn(createApp(deps), deps.auth);
+
+    const response = await request(app).get("/products");
 
     expect(response.status).toBe(200);
     expect(response.body).toEqual({
@@ -48,9 +50,10 @@ describe("GET /products", () => {
   it("answers 422 when there is no active price list", async () => {
     const products = new InMemoryProductCatalogRepository(null, [pote]);
 
-    const response = await request(createApp(createTestDependencies({ products }))).get(
-      "/products",
-    );
+    const deps = createTestDependencies({ products });
+    const app = await signedIn(createApp(deps), deps.auth);
+
+    const response = await request(app).get("/products");
 
     expect(response.status).toBe(422);
     expect(response.body).toEqual({

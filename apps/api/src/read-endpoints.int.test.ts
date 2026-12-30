@@ -1,3 +1,5 @@
+import type { RequestListener } from "node:http";
+
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -5,19 +7,29 @@ import { createApp } from "./app.js";
 import { createPrismaDependencies } from "./composition.js";
 import { createPrismaClient } from "./db/client.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { FakePasswordHasher, InMemoryUserStore } from "./test-support/in-memory.js";
+import { signedIn } from "./test-support/session.js";
 
 const databaseUrl = process.env["DATABASE_URL"];
 
 /**
- * Read endpoints against the seeded database (`pnpm db:seed`). Read-only: creates no rows.
+ * Read endpoints against the seeded database (`pnpm db:seed`). Read-only: creates no rows (the
+ * session every route needs comes from an in-memory user store).
  */
 describe.skipIf(!databaseUrl)("read endpoints (seeded database)", () => {
   let prisma: PrismaClient;
-  let app: ReturnType<typeof createApp>;
+  let app: RequestListener;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     prisma = createPrismaClient(databaseUrl ?? "");
-    app = createApp(createPrismaDependencies(prisma));
+    const users = new InMemoryUserStore();
+    const deps = {
+      ...createPrismaDependencies(prisma),
+      auth: users,
+      users,
+      passwordHasher: new FakePasswordHasher(),
+    };
+    app = await signedIn(createApp(deps), users);
   });
 
   afterAll(async () => {

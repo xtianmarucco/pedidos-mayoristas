@@ -31,6 +31,16 @@ pnpm --filter @pedidos/api dev    # http://localhost:3000/health
 pnpm --filter @pedidos/web dev    # http://localhost:5173
 ```
 
+Every API route except `/health` and `/auth/login` requires a session, so create a local admin
+before logging in. From `apps/api`, with `DATABASE_URL` set in the shell:
+
+```bash
+pnpm exec tsx --conditions=source src/users/cli/create-admin.ts
+```
+
+(`pnpm create-admin:dev` from `apps/api` runs the same command with `apps/api/.env` loaded.) It asks for email, name and password (at least 10 characters, not echoed). Sellers are then
+managed from the "Vendedores" page of the web app.
+
 ## Scripts
 
 | Command            | What it does                                                   |
