@@ -1,7 +1,7 @@
 import { MAX_DB_INT, orderTotal, type PriceMode } from "@pedidos/shared";
 
 import { BusinessRuleError } from "../../common/errors.js";
-import { DuplicateIdempotencyKeyError, type Order } from "../domain/order.js";
+import { DuplicateIdempotencyKeyError, type Order, type OrderSeller } from "../domain/order.js";
 import { createOrderRequestHash } from "./create-order-request-hash.js";
 import type {
   CreateOrderStore,
@@ -38,7 +38,15 @@ export interface CreateOrderResult {
 export class CreateOrder {
   constructor(private readonly orders: OrderRepository) {}
 
-  async execute(input: CreateOrderInput, idempotencyKey: string): Promise<CreateOrderResult> {
+  /**
+   * `seller` is the logged-in user, snapshotted on the order; null while sessions are optional
+   * and the request has none. A replay returns the original order whatever the seller.
+   */
+  async execute(
+    input: CreateOrderInput,
+    idempotencyKey: string,
+    seller: OrderSeller | null = null,
+  ): Promise<CreateOrderResult> {
     assertItems(input.items);
     const requestHash = createOrderRequestHash(input);
 
@@ -47,7 +55,7 @@ export class CreateOrder {
 
     try {
       const order = await this.orders.transaction((store) =>
-        this.create(store, input, { idempotencyKey, requestHash }),
+        this.create(store, input, seller, { idempotencyKey, requestHash }),
       );
       return { order, replayed: false };
     } catch (error) {
@@ -61,6 +69,7 @@ export class CreateOrder {
   private async create(
     store: CreateOrderStore,
     input: CreateOrderInput,
+    seller: OrderSeller | null,
     idempotency: { readonly idempotencyKey: string; readonly requestHash: string },
   ): Promise<Order> {
     const customer = await store.findCustomer(input.customerId);
@@ -126,6 +135,8 @@ export class CreateOrder {
         lineTotalCents: line.lineTotalCents,
         sortOrder: line.sortOrder,
       })),
+      createdByUserId: seller?.id ?? null,
+      sellerName: seller?.name ?? null,
       ...idempotency,
     });
   }

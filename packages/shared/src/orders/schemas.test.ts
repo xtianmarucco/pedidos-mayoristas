@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createOrderRequestSchema, listOrdersQuerySchema } from "./schemas.js";
+import { createOrderRequestSchema, listOrdersQuerySchema, orderSummarySchema } from "./schemas.js";
 
 const validOrder = {
   customerId: 1,
@@ -75,4 +75,23 @@ describe("listOrdersQuerySchema", () => {
       expect(listOrdersQuerySchema.safeParse(query).success).toBe(false);
     },
   );
+});
+
+describe("orderSummarySchema seller", () => {
+  const summary = {
+    id: 1,
+    number: 3261,
+    issuedAt: "2026-12-30T12:00:00.000Z",
+    customerName: "KIOSCO ONE",
+    paymentMethod: { id: 2, code: "CURRENT_ACCOUNT", name: "Cuenta corriente" },
+    priceMode: "LIST",
+    totalCents: 100,
+    fulfillmentStatus: "PENDING",
+    paymentStatus: "UNPAID",
+  };
+
+  it("accepts a seller name or null for orders created without a session", () => {
+    expect(orderSummarySchema.parse({ ...summary, sellerName: "Ana" }).sellerName).toBe("Ana");
+    expect(orderSummarySchema.parse({ ...summary, sellerName: null }).sellerName).toBeNull();
+  });
 });

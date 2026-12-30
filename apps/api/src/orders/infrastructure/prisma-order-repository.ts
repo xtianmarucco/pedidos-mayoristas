@@ -34,6 +34,7 @@ const summarySelect = {
   totalCents: true,
   fulfillmentStatus: true,
   paymentStatus: true,
+  sellerName: true,
 } satisfies Prisma.OrderSelect;
 
 const orderSelect = {
@@ -44,6 +45,7 @@ const orderSelect = {
   postalCode: true,
   priceListId: true,
   observation: true,
+  createdByUserId: true,
   items: {
     orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
     select: {

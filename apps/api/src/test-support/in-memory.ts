@@ -219,6 +219,8 @@ export class InMemoryOrderRepository implements OrderRepository {
           fulfillmentStatus: "PENDING",
           paymentStatus: "UNPAID",
           observation: order.observation,
+          createdByUserId: order.createdByUserId,
+          sellerName: order.sellerName,
           totalCents: order.totalCents,
           items: [...order.items]
             .sort((a, b) => a.sortOrder - b.sortOrder)
