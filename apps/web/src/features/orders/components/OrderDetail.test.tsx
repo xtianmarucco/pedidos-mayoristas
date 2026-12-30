@@ -17,6 +17,18 @@ describe("OrderDetail", () => {
     expect(screen.getByText("Entregar a la mañana")).toBeInTheDocument();
   });
 
+  it("shows the seller who took the order", () => {
+    render(<OrderDetail order={order} />);
+
+    expect(screen.getByText("Vendedor: Ana Pérez")).toBeInTheDocument();
+  });
+
+  it("omits the seller of orders taken before seller accounts", () => {
+    render(<OrderDetail order={{ ...order, sellerName: null }} />);
+
+    expect(screen.queryByText(/Vendedor/)).not.toBeInTheDocument();
+  });
+
   it("lists the lines and the total", () => {
     render(<OrderDetail order={order} />);
 

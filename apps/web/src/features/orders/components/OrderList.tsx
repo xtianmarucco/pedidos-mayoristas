@@ -24,7 +24,7 @@ export function OrderList({
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[36rem] text-sm">
+      <table className="w-full min-w-[44rem] text-sm">
         <thead>
           <tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500">
             <th scope="col" className="py-2 pr-2">
@@ -38,6 +38,9 @@ export function OrderList({
             </th>
             <th scope="col" className="py-2 pr-2">
               Método de pago
+            </th>
+            <th scope="col" className="py-2 pr-2">
+              Vendedor
             </th>
             <th scope="col" className="py-2 text-right">
               Total
@@ -63,6 +66,8 @@ export function OrderList({
               <td className="py-2 pr-2 whitespace-nowrap">{formatDateTime(order.issuedAt)}</td>
               <td className="py-2 pr-2">{order.customerName}</td>
               <td className="py-2 pr-2">{order.paymentMethod.name}</td>
+              {/* Orders taken before seller accounts existed have no seller. */}
+              <td className="py-2 pr-2">{order.sellerName ?? "—"}</td>
               <td className="py-2 text-right tabular-nums">{formatMoney(order.totalCents)}</td>
               {onDownloadReceipt ? (
                 <td className="py-1 pl-2 text-right">

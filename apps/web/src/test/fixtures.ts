@@ -102,6 +102,7 @@ export const orderSummary: OrderSummaryResponse = {
   totalCents: 4_000_000,
   fulfillmentStatus: "PENDING",
   paymentStatus: "UNPAID",
+  sellerName: "Ana Pérez",
 };
 
 export const order: OrderResponse = {
@@ -112,6 +113,7 @@ export const order: OrderResponse = {
   postalCode: null,
   priceListId: 1,
   observation: "Entregar a la mañana",
+  createdByUserId: 2,
   items: [
     {
       id: 100,

@@ -29,6 +29,9 @@ export function OrderDetail({
         <div>
           <h1 className="text-2xl font-semibold">Pedido N° {order.number}</h1>
           <p className="text-sm text-slate-500">{formatDateTime(order.issuedAt)}</p>
+          {order.sellerName ? (
+            <p className="text-sm text-slate-500">Vendedor: {order.sellerName}</p>
+          ) : null}
         </div>
         <Button
           variant="secondary"

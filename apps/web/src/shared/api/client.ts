@@ -132,6 +132,8 @@ const MESSAGES_BY_CODE: Record<string, string> = {
   PASSWORD_CHANGE_REQUIRED: "Tenés que cambiar la contraseña antes de continuar.",
   INVALID_CURRENT_PASSWORD: "La contraseña actual es incorrecta.",
   FORBIDDEN: "No tenés permiso para realizar esta acción.",
+  LAST_ACTIVE_ADMIN: "Tiene que quedar al menos un administrador activo.",
+  EMAIL_TAKEN: "Ya existe un usuario con ese email.",
   CROSS_SITE_REQUEST: "El servidor rechazó la solicitud. Recargá la página e intentá de nuevo.",
 };
 

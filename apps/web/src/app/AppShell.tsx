@@ -1,13 +1,22 @@
+import type { UserRole } from "@pedidos/shared";
 import { NavLink, Outlet } from "react-router";
 
 import { ROLE_LABELS } from "../features/auth/labels";
 import { useCurrentUser } from "../features/auth/session/session-context";
 import { useLogout } from "../features/auth/session/use-logout";
 
-const NAV_ITEMS = [
+interface NavItem {
+  readonly to: string;
+  readonly label: string;
+  /** Shown only to this role (the route is guarded too). */
+  readonly role?: UserRole;
+}
+
+const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: "/orders/new", label: "Nuevo pedido" },
   { to: "/orders", label: "Pedidos" },
-] as const;
+  { to: "/users", label: "Vendedores", role: "ADMIN" },
+];
 
 function navLinkClassName({ isActive }: { isActive: boolean }): string {
   const base =
@@ -25,7 +34,7 @@ export function AppShell() {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <p className="text-lg font-bold tracking-wide">GRIDO BARRANQUERAS</p>
           <nav aria-label="Principal" className="flex gap-1">
-            {NAV_ITEMS.map((item) => (
+            {NAV_ITEMS.filter((item) => !item.role || item.role === user.role).map((item) => (
               <NavLink key={item.to} to={item.to} end className={navLinkClassName}>
                 {item.label}
               </NavLink>

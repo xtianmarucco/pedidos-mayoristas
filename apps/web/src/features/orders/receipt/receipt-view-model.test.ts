@@ -38,6 +38,15 @@ describe("toReceiptViewModel", () => {
     expect(receipt.lines[7]).toMatchObject({ code: "76", quantity: "5", total: "64.500,00" });
   });
 
+  it("prints the seller, or nothing for orders taken before seller accounts", () => {
+    expect(receipt.seller).toBeNull();
+    const withSeller = toReceiptViewModel(
+      { ...receipt3260Order, sellerName: "Ana Pérez", createdByUserId: 2 },
+      gridoBarranqueras,
+    );
+    expect(withSeller.seller).toBe("ANA PÉREZ");
+  });
+
   it("prints the order total like the paper receipt", () => {
     expect(receipt.total).toBe("$432.900,00");
   });

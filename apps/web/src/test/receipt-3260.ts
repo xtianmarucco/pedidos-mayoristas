@@ -38,7 +38,8 @@ const items = LINES.map(([code, name, quantity, cashPesos], index) => {
 
 /**
  * Receipt No. 3260 as the API would return it: current account paid at cash prices. Issued at
- * 22:30 on 28/12/2026 in Argentina, which is already 29/12 in UTC.
+ * 22:30 on 28/12/2026 in Argentina, which is already 29/12 in UTC. Taken before seller accounts
+ * existed, so it has no seller.
  */
 export const receipt3260Order: OrderResponse = {
   id: 1,
@@ -55,6 +56,8 @@ export const receipt3260Order: OrderResponse = {
   fulfillmentStatus: "PENDING",
   paymentStatus: "UNPAID",
   observation: null,
+  sellerName: null,
+  createdByUserId: null,
   totalCents: items.reduce((sum, item) => sum + item.lineTotalCents, 0),
   items,
 };

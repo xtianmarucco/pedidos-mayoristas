@@ -3,11 +3,13 @@ import { Navigate, type RouteObject } from "react-router";
 import { AppShell } from "./app/AppShell";
 import { NotFoundPage } from "./app/NotFoundPage";
 import { LoginPage } from "./features/auth/pages/LoginPage";
+import { RequireRole } from "./features/auth/session/RequireRole";
 import { RequireSession } from "./features/auth/session/RequireSession";
 import { SessionRoot } from "./features/auth/session/SessionRoot";
 import { NewOrderPage } from "./features/orders/pages/NewOrderPage";
 import { OrderDetailPage } from "./features/orders/pages/OrderDetailPage";
 import { OrdersPage } from "./features/orders/pages/OrdersPage";
+import { UsersPage } from "./features/users/pages/UsersPage";
 
 export const routes: RouteObject[] = [
   {
@@ -26,6 +28,14 @@ export const routes: RouteObject[] = [
           { path: "orders", element: <OrdersPage /> },
           { path: "orders/new", element: <NewOrderPage /> },
           { path: "orders/:id", element: <OrderDetailPage /> },
+          {
+            path: "users",
+            element: (
+              <RequireRole role="ADMIN">
+                <UsersPage />
+              </RequireRole>
+            ),
+          },
           { path: "*", element: <NotFoundPage /> },
         ],
       },

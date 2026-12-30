@@ -46,6 +46,7 @@ const styles = StyleSheet.create({
     paddingLeft: 2,
   },
   numbering: { width: 90, marginRight: 22 },
+  seller: { marginTop: 3 },
   labelled: { flexDirection: "row" },
   numberingLabel: { width: 34, textAlign: "right", marginRight: 3, fontFamily: "Helvetica-Bold" },
   customer: { flexDirection: "row", paddingTop: 10, paddingLeft: 2 },
@@ -150,6 +151,7 @@ export function ReceiptDocument({ order, profile, logoSrc }: ReceiptDocumentProp
           <View>
             <Text style={styles.bold}>{receipt.business.name}</Text>
             <Text>{receipt.business.address}</Text>
+            {receipt.seller ? <Text style={styles.seller}>VENDEDOR: {receipt.seller}</Text> : null}
           </View>
           <View style={styles.numbering}>
             <View style={styles.labelled}>

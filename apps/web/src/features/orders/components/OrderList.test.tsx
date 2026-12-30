@@ -20,6 +20,22 @@ describe("OrderList", () => {
     expect(within(row).getByRole("link", { name: "3261" })).toHaveAttribute("href", "/orders/1");
   });
 
+  it("shows the seller, or a dash for orders taken before seller accounts", () => {
+    render(
+      <MemoryRouter>
+        <OrderList
+          orders={[orderSummary, { ...orderSummary, id: 2, number: 3262, sellerName: null }]}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("columnheader", { name: "Vendedor" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("row", { name: /3261/ })).getByText("Ana Pérez"),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /3262/ })).getByText("—")).toBeInTheDocument();
+  });
+
   it("shows an empty state", () => {
     render(
       <MemoryRouter>
