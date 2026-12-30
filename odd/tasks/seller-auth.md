@@ -64,7 +64,7 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 ## Tasks
 
 - [x] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
-- [ ] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit (enforcement on existing routes is wired but switched on only in A7)
+- [x] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit (enforcement on existing routes is wired but switched on only in A7)
 - [ ] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
 - [ ] A4 Orders record the seller (API + shared schemas; list/detail expose it)
 - [ ] A5 Web: login, session handling, forced password change, logout, route guards
@@ -73,11 +73,16 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Progress / evidence
 
-| Task | Route     | Commit    | Checks                                                                                                                                                  | Review  |
-| ---- | --------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| A1   | delegated | 99a9661 | RED→GREEN `auth-schema.int.test.ts` (4 failed → 4 passed); typecheck, lint, test, test:int (25 passed), build OK; migration matches schema (empty diff) | pending |
+| Task | Route     | Commit  | Checks                                                                                                                                                                                                                                                                  | Review  |
+| ---- | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| A1   | delegated | 99a9661 | RED→GREEN `auth-schema.int.test.ts` (4 failed → 4 passed); typecheck, lint, test, test:int (25 passed), build OK; migration matches schema (empty diff)                                                                                                                 | pending |
+| A2   | delegated | cc5bfe9 | RED (6 auth test files failing: missing modules) → GREEN (api 142 unit, shared 71); test:int 27 passed incl. `auth.int.test.ts` with real argon2id; typecheck, lint, build OK. ~1.9k lines (about half tests): exceeds the 400-line heuristic as one coherent auth unit | pending |
 
 ## Open assumptions
+
+- Hashing uses Node's built-in `crypto.argon2` (argon2id, m=19456 KiB, t=2, p=1); verified present in `node:24-bookworm-slim` (v24.24.0), so no native npm module or `allowBuilds` change. Requires Node >= 24.7.
+- `AUTH_REQUIRED` (default `false`) and `TRUST_PROXY` (default `2`) are documented in `apps/api/.env.example`; `docker-compose.prod.yml` / `.env.prod.example` must pass `AUTH_REQUIRED=true` in A7.
+- Session cookie is `pm_session`; login throttling: 5 failures per email and 20 per IP per 15 minutes (in memory).
 
 - Session lifetime: 7 days, refreshed on use; the owner can ask for shorter.
 - Existing local/production orders (e.g. 3261) keep `createdByUserId = null` and show no seller.
