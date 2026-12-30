@@ -80,7 +80,7 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 | A2   | delegated | cc5bfe9 | RED (6 auth test files failing: missing modules) → GREEN (api 142 unit, shared 71); test:int 27 passed incl. `auth.int.test.ts` with real argon2id; typecheck, lint, build OK. ~1.9k lines (about half tests): exceeds the 400-line heuristic as one coherent auth unit                                                                                                  | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A3   | delegated | 28b77a9 | RED (`users-router.test.ts` 8 failing: routes missing) → GREEN (api 151 unit, shared 75; shared users schema tests written with the code, no RED); test:int 30 passed incl. `users.int.test.ts`; CLI exercised against the dev DB (create, duplicate email, short password, mismatch; fixture removed) and built `npm run create-admin` boots; typecheck, lint, build OK | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A4   | delegated | 15bac14 | RED (6 order tests failing) → GREEN (api 155 unit, shared 76); test:int 31 passed incl. seller recorded against the seeded DB; no leftover test users/sessions; typecheck, lint, build OK                                                                                                                                                                                | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
-| A4b  | delegated | a90e1fc, 7dc483f, bd6297d, cf2e89d | RED→GREEN per fix: parallel login/change-password attempts reached the hasher 6/2 and 7/5 times → 2 and 5; flaky dummy hash kept failing → retried; failed session revocation left the new password → rolled back; admin reset/reactivation left the seller at 429 → 200. api 164 unit; test:int 32 passed incl. Prisma `changePassword` (written after the change, no RED); typecheck, lint, test, build OK | pending |
+| A4b  | delegated | a90e1fc, 7dc483f, bd6297d, cf2e89d | RED→GREEN per fix: parallel login/change-password attempts reached the hasher 6/2 and 7/5 times → 2 and 5; flaky dummy hash kept failing → retried; failed session revocation left the new password → rolled back; admin reset/reactivation left the seller at 429 → 200. api 164 unit; test:int 32 passed incl. Prisma `changePassword` (written after the change, no RED); typecheck, lint, test, build OK | high (auth), granted, approved and acknowledged (lineage review-62728101e395af6c) |
 
 ## Open assumptions
 
@@ -95,7 +95,13 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Next step
 
-A1–A4 done and reviewed on `feat/seller-auth-01-api`; A4b fixed the four advisory warnings below (review pending). Then PR 1 and A5–A6 on `feat/seller-auth-02-web`.
+A1–A4 done and reviewed on `feat/seller-auth-01-api`; A4b fixed the four advisory warnings below and was reviewed. Owner decides on the A4b advisory findings, then PR 1 and A5–A6 on `feat/seller-auth-02-web`.
+
+### Advisory review findings (non-blocking, A4b)
+
+- Infrastructure errors (DB outage, hasher failure) during login stay counted as failed guesses against the email and IP, because attempts are reserved up front (`apps/api/src/auth/application/login.ts:40-41`). Reported by resilience and reliability.
+- In-memory `changePassword` rollback keeps a reference to the sessions array instead of a copy (`apps/api/src/test-support/in-memory.ts:321-330`); test double only.
+- Suggestions only: `PATCH active:true` on an already active user also unlocks; `recordSuccess` can decrement a newer IP window.
 
 ### Advisory review findings (non-blocking, A1–A4)
 
