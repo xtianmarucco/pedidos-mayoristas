@@ -3,12 +3,21 @@
 # file); see `.env.prod.example`. Nothing is published to the host: Dokploy's Traefik routes the
 # domain to the `web` service on port 8080, and `web` proxies `/api` to `api`.
 #
+# Access: the API requires a login session on every route except /health and /auth/login.
+# First deploy: create the first admin with `npm run create-admin` in the api container
+# (working directory /app/apps/api).
+#
 # One-off seed (first deploy): run `prisma db seed` in the api container, or locally
 #   docker compose -f docker-compose.prod.yml --profile seed run --rm seed
 
 x-api-environment: &api-environment
   DATABASE_URL: postgresql://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:?set POSTGRES_DB}?schema=public
   PORT: "3000"
+  # Secure session cookie (HTTPS only); the API image sets it too.
+  NODE_ENV: production
+  # Reverse proxies in front of the API trusted for X-Forwarded-For (the login rate limit keys on
+  # the client IP): Traefik -> nginx (web) -> API is 2 hops, the API default.
+  TRUST_PROXY: ${TRUST_PROXY:-2}
 
 services:
   db:
@@ -58,10 +67,6 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
-    environment:
-      # Password gate for the whole site: the API has no authentication and serves personal data.
-      BASIC_AUTH_USER: ${BASIC_AUTH_USER:?set BASIC_AUTH_USER}
-      BASIC_AUTH_PASSWORD: ${BASIC_AUTH_PASSWORD:?set BASIC_AUTH_PASSWORD}
     depends_on:
       api:
         condition: service_healthy
