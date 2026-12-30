@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router";
 import { ROLE_LABELS } from "../features/auth/labels";
 import { useCurrentUser } from "../features/auth/session/session-context";
 import { useLogout } from "../features/auth/session/use-logout";
+import { Alert } from "../shared/ui/Alert";
 
 interface NavItem {
   readonly to: string;
@@ -27,7 +28,7 @@ function navLinkClassName({ isActive }: { isActive: boolean }): string {
 /** Layout: business header, main navigation, the logged-in user and the current page. */
 export function AppShell() {
   const user = useCurrentUser();
-  const logout = useLogout();
+  const { logout, pending: loggingOut, error: logoutError } = useLogout();
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="bg-sky-800 text-white">
@@ -48,14 +49,16 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="rounded-lg px-3 py-2 font-medium text-sky-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
+              disabled={loggingOut}
+              className="rounded-lg px-3 py-2 font-medium text-sky-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-60"
             >
               Salir
             </button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-6">
+      <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
+        {logoutError ? <Alert>{logoutError}</Alert> : null}
         <Outlet />
       </main>
     </div>

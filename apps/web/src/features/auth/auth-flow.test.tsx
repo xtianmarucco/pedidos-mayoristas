@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,13 @@ function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
+}
+
+/** The app shell header (pages may render their own `<header>` after it). */
+async function findAppHeader(): Promise<HTMLElement> {
+  const [header] = await screen.findAllByRole("banner");
+  if (!header) throw new Error("No app header");
+  return header;
 }
 
 function fillLogin(email: string, password: string) {
@@ -116,8 +123,10 @@ describe("session in the app shell", () => {
     ]);
     const router = renderAt("/orders");
 
-    expect(await screen.findByText("Ana Pérez")).toBeInTheDocument();
-    expect(screen.getByText("Vendedor")).toBeInTheDocument();
+    // Scoped to the header: the orders table also shows "Vendedor" and the seller's name.
+    const header = await findAppHeader();
+    expect(within(header).getByText("Ana Pérez")).toBeInTheDocument();
+    expect(within(header).getByText("Vendedor")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Salir" }));
 
@@ -128,6 +137,79 @@ describe("session in the app shell", () => {
       expect.objectContaining({ method: "POST" }),
     );
   });
+
+  it("disables Salir while the logout request is pending", async () => {
+    stubApi([
+      sessionRoute(sellerUser),
+      ordersRoute,
+      { method: "POST", path: "/auth/logout", status: 204 },
+    ]);
+    renderAt("/orders");
+    await findAppHeader();
+
+    fireEvent.click(screen.getByRole("button", { name: "Salir" }));
+
+    expect(screen.getByRole("button", { name: "Salir" })).toBeDisabled();
+    expect(await screen.findByRole("heading", { name: "Ingresar" })).toBeInTheDocument();
+  });
+
+  it("signs out when the logout answers 401 (the session was already gone)", async () => {
+    stubApi([
+      sessionRoute(sellerUser),
+      ordersRoute,
+      {
+        method: "POST",
+        path: "/auth/logout",
+        status: 401,
+        body: { error: { code: "UNAUTHENTICATED", message: "A valid session is required" } },
+      },
+    ]);
+    const router = renderAt("/orders");
+    await findAppHeader();
+
+    fireEvent.click(screen.getByRole("button", { name: "Salir" }));
+
+    expect(await screen.findByRole("heading", { name: "Ingresar" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/login");
+  });
+
+  it.each([
+    {
+      failure: "a server error",
+      route: {
+        method: "POST",
+        path: "/auth/logout",
+        status: 500,
+        body: { error: { code: "INTERNAL_ERROR", message: "Unexpected server error" } },
+      },
+    },
+    {
+      failure: "a network error",
+      route: {
+        method: "POST",
+        path: "/auth/logout",
+        respond: () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+    },
+  ] satisfies ReadonlyArray<{ failure: string; route: StubRoute }>)(
+    "keeps the user signed in and explains when logout fails with $failure",
+    async ({ route }) => {
+      stubApi([sessionRoute(sellerUser), ordersRoute, route]);
+      const router = renderAt("/orders");
+      const header = await findAppHeader();
+
+      fireEvent.click(within(header).getByRole("button", { name: "Salir" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "No se pudo cerrar la sesión. Intentá de nuevo.",
+      );
+      expect(within(header).getByText("Ana Pérez")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Salir" })).toBeEnabled();
+      expect(router.state.location.pathname).toBe("/orders");
+    },
+  );
 
   it("sends the user to the login page when any API call answers 401", async () => {
     stubApi([

@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { describeApiError } from "../../../shared/api/client";
+import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { changePassword } from "../api";
 import { AuthLayout } from "../components/AuthLayout";
@@ -14,7 +15,7 @@ import { useLogout } from "../session/use-logout";
  */
 export function ChangePasswordPage() {
   const { signedIn } = useSession();
-  const logout = useLogout();
+  const { logout, pending: loggingOut, error: logoutError } = useLogout();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +40,13 @@ export function ChangePasswordPage() {
         pending={pending}
         error={error}
       />
-      <Button variant="ghost" className="w-full" onClick={() => void logout()}>
+      {logoutError ? <Alert>{logoutError}</Alert> : null}
+      <Button
+        variant="ghost"
+        className="w-full"
+        onClick={() => void logout()}
+        disabled={loggingOut}
+      >
         Salir
       </Button>
     </AuthLayout>
