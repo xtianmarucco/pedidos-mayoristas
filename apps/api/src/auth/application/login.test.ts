@@ -92,4 +92,27 @@ describe("Login", () => {
     const reasons = results.map((result) => result.status === "rejected" && result.reason);
     expect(reasons.filter((reason) => reason instanceof TooManyRequestsError)).toHaveLength(4);
   });
+
+  it("retries the timing-equalizer hash after it failed, still counting unknown emails as failures", async () => {
+    const store = new InMemoryUserStore();
+    const flakyHasher = new (class extends FakePasswordHasher {
+      private failuresLeft = 1;
+
+      override async hash(password: string): Promise<string> {
+        if (this.failuresLeft-- > 0) throw new Error("hasher unavailable");
+        return super.hash(password);
+      }
+    })();
+    const limiter = new LoginRateLimiter({
+      maxFailuresPerEmail: 2,
+      maxFailuresPerIp: 10,
+      windowMs: 60_000,
+    });
+    const login = new Login(store, flakyHasher, limiter, () => now);
+    const unknown = () => login.execute(attempt("x", "nobody@example.com"));
+
+    await expect(unknown()).rejects.toThrow("hasher unavailable");
+    await expect(unknown()).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+    await expect(unknown()).rejects.toBeInstanceOf(TooManyRequestsError);
+  });
 });

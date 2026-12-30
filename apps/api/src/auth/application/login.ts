@@ -62,7 +62,12 @@ export class Login {
   }
 
   private async verifyAgainstDummy(password: string): Promise<false> {
-    this.dummyHash ??= this.hasher.hash("timing-equalizer");
+    // A failed hash is forgotten, so the next unknown-email login retries it instead of failing
+    // until restart.
+    this.dummyHash ??= this.hasher.hash("timing-equalizer").catch((error: unknown) => {
+      this.dummyHash = undefined;
+      throw error;
+    });
     await this.hasher.verify(await this.dummyHash, password);
     return false;
   }
