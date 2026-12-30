@@ -53,17 +53,17 @@ Out of scope: email-based recovery, customer portal (V5), audit log of state cha
 
 Because every slice reaches `main` and production on its own, **session enforcement stays off until the last PR**: PR 1 ships the auth endpoints, users admin and seller attribution, but existing routes do not require a session yet (orders created without a session keep a null seller). PR 3 turns enforcement on and removes nginx basic auth in the same change. Between PR 2 and PR 3, production may ask for both basic auth and login; deploy them close together.
 
-| PR  | Branch                       | Base (while open)                           | Tasks |
-| --- | ---------------------------- | ------------------------------------------- | ----- |
-| 1   | `feat/seller-auth-01-api`    | `main`                                      | A1–A4 |
-| 2   | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api`, then `main`      | A5–A6 |
-| 3   | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web`, then `main`      | A7    |
+| PR  | Branch                       | Base (while open)                      | Tasks |
+| --- | ---------------------------- | -------------------------------------- | ----- |
+| 1   | `feat/seller-auth-01-api`    | `main`                                 | A1–A4 |
+| 2   | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api`, then `main` | A5–A6 |
+| 3   | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web`, then `main` | A7    |
 
 When a PR merges, the next one is rebased onto `main` and retargeted to `main`. The local `feat/seller-auth` branch is no longer used.
 
 ## Tasks
 
-- [ ] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
+- [x] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
 - [ ] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit (enforcement on existing routes is wired but switched on only in A7)
 - [ ] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
 - [ ] A4 Orders record the seller (API + shared schemas; list/detail expose it)
@@ -73,8 +73,9 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Progress / evidence
 
-| Task | Route | Commit | Checks | Review |
-| ---- | ----- | ------ | ------ | ------ |
+| Task | Route     | Commit    | Checks                                                                                                                                                  | Review  |
+| ---- | --------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| A1   | delegated | 99a9661 | RED→GREEN `auth-schema.int.test.ts` (4 failed → 4 passed); typecheck, lint, test, test:int (25 passed), build OK; migration matches schema (empty diff) | pending |
 
 ## Open assumptions
 
