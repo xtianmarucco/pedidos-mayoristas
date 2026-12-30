@@ -3,6 +3,14 @@
  * production build (`tsconfig.build.json`).
  */
 import type { AppDependencies } from "../app.js";
+import type {
+  AuthRepository,
+  NewSession,
+  StoredSession,
+  UserCredentials,
+} from "../auth/application/auth-repository.js";
+import type { PasswordHasher } from "../auth/application/password-hasher.js";
+import type { AuthenticatedUser } from "../auth/domain/authenticated-user.js";
 import type { BusinessProfileRepository } from "../business-profile/application/business-profile-repository.js";
 import type { BusinessProfile } from "../business-profile/domain/business-profile.js";
 import type {
@@ -229,16 +237,154 @@ export class InMemoryOrderRepository implements OrderRepository {
   }
 }
 
-/** Dependencies backed by in-memory ports; pass `overrides` to control one of them. */
-export function createTestDependencies(overrides: Partial<AppDependencies> = {}): {
+/** Readable stand-in for argon2: fast and deterministic, for tests only. */
+export class FakePasswordHasher implements PasswordHasher {
+  async hash(password: string): Promise<string> {
+    return `fake-hash:${password}`;
+  }
+
+  async verify(passwordHash: string, password: string): Promise<boolean> {
+    return passwordHash === `fake-hash:${password}`;
+  }
+}
+
+export interface StoredUser {
+  id: number;
+  email: string;
+  name: string;
+  role: AuthenticatedUser["role"];
+  passwordHash: string;
+  mustChangePassword: boolean;
+  deactivatedAt: Date | null;
+  createdAt: Date;
+}
+
+export type NewStoredUser = Pick<
+  StoredUser,
+  "email" | "name" | "role" | "passwordHash" | "mustChangePassword"
+>;
+
+/** Users and their sessions over plain arrays (the `users` and `sessions` tables). */
+export class InMemoryUserStore implements AuthRepository {
+  users: StoredUser[] = [];
+  sessions: NewSession[] = [];
+
+  /** Test fixture helper: stores a user directly. */
+  async addUser(input: NewStoredUser): Promise<AuthenticatedUser> {
+    const user: StoredUser = {
+      ...input,
+      id: this.users.length + 1,
+      deactivatedAt: null,
+      createdAt: new Date(),
+    };
+    this.users = [...this.users, user];
+    return toAuthenticatedUser(user);
+  }
+
+  /** Test fixture helper: marks a user deactivated without touching its sessions. */
+  deactivate(userId: number, at: Date): void {
+    this.requireUser(userId).deactivatedAt = at;
+  }
+
+  async findCredentialsByEmail(email: string): Promise<UserCredentials | null> {
+    const user = this.users.find((candidate) => candidate.email === email);
+    return user ? toCredentials(user) : null;
+  }
+
+  async findCredentialsById(userId: number): Promise<UserCredentials | null> {
+    const user = this.users.find(({ id }) => id === userId);
+    return user ? toCredentials(user) : null;
+  }
+
+  async setPassword(
+    userId: number,
+    passwordHash: string,
+    mustChangePassword: boolean,
+  ): Promise<AuthenticatedUser> {
+    const user = this.requireUser(userId);
+    user.passwordHash = passwordHash;
+    user.mustChangePassword = mustChangePassword;
+    return toAuthenticatedUser(user);
+  }
+
+  async createSession(session: NewSession): Promise<void> {
+    this.sessions = [...this.sessions, { ...session }];
+  }
+
+  async findSession(tokenHash: string): Promise<StoredSession | null> {
+    const session = this.sessions.find((candidate) => candidate.tokenHash === tokenHash);
+    if (!session) return null;
+    const user = this.requireUser(session.userId);
+    return {
+      tokenHash,
+      expiresAt: session.expiresAt,
+      user: toAuthenticatedUser(user),
+      userActive: user.deactivatedAt === null,
+    };
+  }
+
+  async extendSession(tokenHash: string, expiresAt: Date): Promise<void> {
+    this.sessions = this.sessions.map((session) =>
+      session.tokenHash === tokenHash ? { ...session, expiresAt } : session,
+    );
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    this.sessions = this.sessions.filter((session) => session.tokenHash !== tokenHash);
+  }
+
+  async deleteUserSessions(userId: number, exceptTokenHash?: string): Promise<void> {
+    this.sessions = this.sessions.filter(
+      (session) => session.userId !== userId || session.tokenHash === exceptTokenHash,
+    );
+  }
+
+  async deleteExpiredSessions(now: Date): Promise<void> {
+    this.sessions = this.sessions.filter((session) => session.expiresAt > now);
+  }
+
+  protected requireUser(userId: number): StoredUser {
+    const user = this.users.find(({ id }) => id === userId);
+    if (!user) throw new Error(`Unknown user ${userId}`);
+    return user;
+  }
+}
+
+function toAuthenticatedUser(user: StoredUser): AuthenticatedUser {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    mustChangePassword: user.mustChangePassword,
+  };
+}
+
+function toCredentials(user: StoredUser): UserCredentials {
+  return {
+    user: toAuthenticatedUser(user),
+    passwordHash: user.passwordHash,
+    active: user.deactivatedAt === null,
+  };
+}
+
+/** In-memory dependencies; `auth` is the concrete store so tests can add users. */
+export type TestDependencies = {
   -readonly [K in keyof AppDependencies]: AppDependencies[K];
-} {
+} & { auth: InMemoryUserStore };
+
+/** Dependencies backed by in-memory ports; pass `overrides` to control one of them. */
+export function createTestDependencies(
+  overrides: Partial<TestDependencies> = {},
+): TestDependencies {
   return {
     businessProfile: new InMemoryBusinessProfileRepository(),
     customers: new InMemoryCustomerRepository(),
     products: new InMemoryProductCatalogRepository(),
     paymentMethods: new InMemoryPaymentMethodRepository(),
     orders: new InMemoryOrderRepository(),
+    auth: new InMemoryUserStore(),
+    passwordHasher: new FakePasswordHasher(),
     ...overrides,
   };
 }

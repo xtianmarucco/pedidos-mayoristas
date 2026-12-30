@@ -1,4 +1,5 @@
 // Public entry point of @pedidos/shared: zod schemas and pure domain logic shared by api and web.
+export * from "./auth/index.js";
 export * from "./business-profile/index.js";
 export * from "./common/index.js";
 export * from "./customers/index.js";

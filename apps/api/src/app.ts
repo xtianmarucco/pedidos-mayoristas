@@ -1,9 +1,27 @@
 import express, { type Express } from "express";
 
+import type { AuthRepository } from "./auth/application/auth-repository.js";
+import { ChangePassword } from "./auth/application/change-password.js";
+import { Login } from "./auth/application/login.js";
+import {
+  DEFAULT_LOGIN_RATE_LIMITS,
+  LoginRateLimiter,
+  type LoginRateLimits,
+} from "./auth/application/login-rate-limiter.js";
+import type { PasswordHasher } from "./auth/application/password-hasher.js";
+import { AuthenticateSession, Logout } from "./auth/application/sessions.js";
+import { authRouter } from "./auth/infrastructure/auth-router.js";
+import { rejectCrossSiteRequests } from "./auth/infrastructure/cross-site-protection.js";
+import {
+  attachSession,
+  passwordChangeGate,
+  requireSession,
+} from "./auth/infrastructure/session-middleware.js";
 import type { BusinessProfileRepository } from "./business-profile/application/business-profile-repository.js";
 import { GetBusinessProfile } from "./business-profile/application/get-business-profile.js";
 import { businessProfileRouter } from "./business-profile/infrastructure/business-profile-router.js";
 import { errorHandler, notFoundHandler } from "./common/http/error-handler.js";
+import { DEFAULT_TRUST_PROXY_HOPS } from "./config.js";
 import type { CustomerRepository } from "./customers/application/customer-repository.js";
 import { SearchCustomers } from "./customers/application/search-customers.js";
 import { customersRouter } from "./customers/infrastructure/customers-router.js";
@@ -25,21 +43,67 @@ export interface AppDependencies {
   readonly products: ProductCatalogRepository;
   readonly paymentMethods: PaymentMethodRepository;
   readonly orders: OrderRepository;
+  readonly auth: AuthRepository;
+  readonly passwordHasher: PasswordHasher;
 }
+
+export interface AppOptions {
+  /**
+   * When true every route except `/health` and `/auth/login` needs a session. When false the
+   * pre-existing routes stay open, but a valid session is still attached to the request. Session
+   * routes (`/auth/me`, `/auth/logout`, `/auth/change-password`) always need one.
+   */
+  readonly authRequired: boolean;
+  /** `Secure` session cookie (production, served over HTTPS). */
+  readonly secureCookies: boolean;
+  /** Reverse proxies trusted for `X-Forwarded-For` (Express `trust proxy` hop count). */
+  readonly trustProxy: number;
+  readonly loginRateLimits: LoginRateLimits;
+}
+
+export const DEFAULT_APP_OPTIONS: AppOptions = {
+  authRequired: false,
+  secureCookies: false,
+  trustProxy: DEFAULT_TRUST_PROXY_HOPS,
+  loginRateLimits: DEFAULT_LOGIN_RATE_LIMITS,
+};
 
 /**
  * Builds the Express application without binding a port, so tests can exercise it in-process
  * with in-memory ports.
  */
-export function createApp(deps: AppDependencies): Express {
+export function createApp(deps: AppDependencies, options: Partial<AppOptions> = {}): Express {
+  const { authRequired, secureCookies, trustProxy, loginRateLimits } = {
+    ...DEFAULT_APP_OPTIONS,
+    ...options,
+  };
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", trustProxy);
 
   app.use(express.json({ limit: "100kb" }));
+  app.use(rejectCrossSiteRequests);
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+
+  const loginLimiter = new LoginRateLimiter(loginRateLimits);
+  app.use(attachSession(new AuthenticateSession(deps.auth), secureCookies));
+  app.use(passwordChangeGate);
+  app.use(
+    "/auth",
+    authRouter(
+      {
+        login: new Login(deps.auth, deps.passwordHasher, loginLimiter),
+        logout: new Logout(deps.auth),
+        changePassword: new ChangePassword(deps.auth, deps.passwordHasher, loginLimiter),
+      },
+      secureCookies,
+    ),
+  );
+  // Everything below needs a session once enforcement is switched on.
+  if (authRequired) app.use(requireSession);
 
   app.use("/business-profile", businessProfileRouter(new GetBusinessProfile(deps.businessProfile)));
   app.use("/customers", customersRouter(new SearchCustomers(deps.customers)));

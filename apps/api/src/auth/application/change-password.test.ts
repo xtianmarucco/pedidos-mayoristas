@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+
+import { FakePasswordHasher, InMemoryUserStore } from "../../test-support/in-memory.js";
+import { ChangePassword } from "./change-password.js";
+import { LoginRateLimiter } from "./login-rate-limiter.js";
+
+const now = new Date("2026-12-30T12:00:00Z");
+
+async function setup() {
+  const store = new InMemoryUserStore();
+  const hasher = new FakePasswordHasher();
+  const user = await store.addUser({
+    email: "ana@example.com",
+    name: "Ana",
+    role: "SELLER",
+    passwordHash: await hasher.hash("temporary-pw"),
+    mustChangePassword: true,
+  });
+  for (const tokenHash of ["current", "other-device"]) {
+    await store.createSession({
+      tokenHash,
+      userId: user.id,
+      expiresAt: new Date(now.getTime() + 1),
+    });
+  }
+  const limiter = new LoginRateLimiter({
+    maxFailuresPerEmail: 5,
+    maxFailuresPerIp: 20,
+    windowMs: 60_000,
+  });
+  const changePassword = new ChangePassword(store, hasher, limiter, () => now);
+  return { store, hasher, user, changePassword };
+}
+
+describe("ChangePassword", () => {
+  it("sets the new password, clears the must-change flag and revokes the other sessions", async () => {
+    const { store, hasher, user, changePassword } = await setup();
+
+    const updated = await changePassword.execute({
+      userId: user.id,
+      currentTokenHash: "current",
+      clientIp: "1.1.1.1",
+      currentPassword: "temporary-pw",
+      newPassword: "my-new-password",
+    });
+
+    expect(updated).toMatchObject({ id: user.id, mustChangePassword: false });
+    const stored = await store.findCredentialsById(user.id);
+    expect(await hasher.verify(stored!.passwordHash, "my-new-password")).toBe(true);
+    expect(store.sessions.map(({ tokenHash }) => tokenHash)).toEqual(["current"]);
+  });
+
+  it("rejects a wrong current password without changing anything", async () => {
+    const { store, user, changePassword } = await setup();
+
+    await expect(
+      changePassword.execute({
+        userId: user.id,
+        currentTokenHash: "current",
+        clientIp: "1.1.1.1",
+        currentPassword: "wrong",
+        newPassword: "my-new-password",
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CURRENT_PASSWORD" });
+    expect(await store.findCredentialsById(user.id)).toMatchObject({
+      user: { mustChangePassword: true },
+    });
+    expect(store.sessions).toHaveLength(2);
+  });
+});
