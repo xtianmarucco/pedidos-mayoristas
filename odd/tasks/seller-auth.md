@@ -81,8 +81,8 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 | A3   | delegated | 28b77a9 | RED (`users-router.test.ts` 8 failing: routes missing) → GREEN (api 151 unit, shared 75; shared users schema tests written with the code, no RED); test:int 30 passed incl. `users.int.test.ts`; CLI exercised against the dev DB (create, duplicate email, short password, mismatch; fixture removed) and built `npm run create-admin` boots; typecheck, lint, build OK | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A4   | delegated | 15bac14 | RED (6 order tests failing) → GREEN (api 155 unit, shared 76); test:int 31 passed incl. seller recorded against the seeded DB; no leftover test users/sessions; typecheck, lint, build OK                                                                                                                                                                                | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
 | A4b  | delegated | a90e1fc, 7dc483f, bd6297d, cf2e89d | RED→GREEN per fix: parallel login/change-password attempts reached the hasher 6/2 and 7/5 times → 2 and 5; flaky dummy hash kept failing → retried; failed session revocation left the new password → rolled back; admin reset/reactivation left the seller at 429 → 200. api 164 unit; test:int 32 passed incl. Prisma `changePassword` (written after the change, no RED); typecheck, lint, test, build OK | high (auth), granted, approved and acknowledged (lineage review-62728101e395af6c) |
-| A5   | delegated | e9eb209 | RED (client 5 + auth flow 11 failing) → GREEN (web 134 passed, 1 skipped); existing route tests now stub `GET /auth/me`; typecheck, lint, test (shared 76, api 164), build OK. Smoke through the Vite proxy: 401 without session, login, `Origin`-only write accepted (proxy keeps `Host`), `Sec-Fetch-Site: cross-site` rejected 403. ~966 lines (≈45% tests): over the 400-line heuristic as one coherent auth unit | pending |
-| A6   | delegated | 52f9e20 | RED (shared 2, orders 4, users admin 10 failing) → GREEN (shared 78, web 149 passed, 1 skipped); typecheck, lint, test (api 164), build OK; receipt with seller rendered and checked visually. Smoke (dev DB, `AUTH_REQUIRED=false`): `create-admin` → admin creates seller (temp password) → seller login, 403 `PASSWORD_CHANGE_REQUIRED` until changed → order 3264 shows `sellerName` in list and detail; smoke users 59/60 and order 348 deleted afterwards. ~857 lines (≈45% tests) | pending |
+| A5   | delegated | e9eb209 | RED (client 5 + auth flow 11 failing) → GREEN (web 134 passed, 1 skipped); existing route tests now stub `GET /auth/me`; typecheck, lint, test (shared 76, api 164), build OK. Smoke through the Vite proxy: 401 without session, login, `Origin`-only write accepted (proxy keeps `Host`), `Sec-Fetch-Site: cross-site` rejected 403. ~966 lines (≈45% tests): over the 400-line heuristic as one coherent auth unit | A5–A6 reviewed together: high (auth), granted, approved and acknowledged (lineage review-666ace495ea26750) |
+| A6   | delegated | 52f9e20 | RED (shared 2, orders 4, users admin 10 failing) → GREEN (shared 78, web 149 passed, 1 skipped); typecheck, lint, test (api 164), build OK; receipt with seller rendered and checked visually. Smoke (dev DB, `AUTH_REQUIRED=false`): `create-admin` → admin creates seller (temp password) → seller login, 403 `PASSWORD_CHANGE_REQUIRED` until changed → order 3264 shows `sellerName` in list and detail; smoke users 59/60 and order 348 deleted afterwards. ~857 lines (≈45% tests) | A5–A6 reviewed together: high (auth), granted, approved and acknowledged (lineage review-666ace495ea26750) |
 
 ## Open assumptions
 
@@ -100,7 +100,14 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Next step
 
-PR 1 (A1–A4b) merged. A5–A6 committed on `feat/seller-auth-02-web` (e9eb209, 52f9e20), review pending; then PR 2 and A7 on `feat/seller-auth-03-deploy`.
+PR 1 (A1–A4b) merged. A5–A6 committed and reviewed on `feat/seller-auth-02-web` (e9eb209, 52f9e20). Owner decides on the A5–A6 advisory findings, then PR 2 and A7 on `feat/seller-auth-03-deploy`.
+
+### Advisory review findings (non-blocking, A5–A6)
+
+- Logout swallows any failure of `POST /auth/logout` and clears only client state, so the server session can stay valid on a shared device (`apps/web/src/features/auth/session/use-logout.ts:13-19`).
+- `onUnauthorized` stores a single module-level listener while reading like a subscription API (`apps/web/src/shared/api/client.ts:43-53`).
+- Deactivate/reactivate admin test can be flaky: it does not wait for the PATCH to settle before the next click (`apps/web/src/features/users/users-admin.test.tsx:202-215`).
+- Suggestions only: receipt test selects routes by position; `VALIDATION_ERROR` always mentions name/email; a session expiry mid-order drops the order draft.
 
 ### Advisory review findings (non-blocking, A4b)
 
