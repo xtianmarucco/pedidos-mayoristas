@@ -145,6 +145,26 @@ describe("apiRequest", () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it("notifies every unauthorized listener and unsubscribes only the one asked", async () => {
+    stubFetch(async () =>
+      jsonResponse(401, { error: { code: "UNAUTHENTICATED", message: "Session required" } }),
+    );
+    const first = vi.fn();
+    const second = vi.fn();
+    const unsubscribeFirst = onUnauthorized(first);
+    const unsubscribeSecond = onUnauthorized(second);
+
+    await expect(apiRequest("/orders", okSchema)).rejects.toMatchObject({ status: 401 });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    unsubscribeFirst();
+    await expect(apiRequest("/orders", okSchema)).rejects.toMatchObject({ status: 401 });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).toHaveBeenCalledTimes(2);
+    unsubscribeSecond();
+  });
+
   it("does not notify the unauthorized listener when the caller expects a 401", async () => {
     stubFetch(async () =>
       jsonResponse(401, { error: { code: "INVALID_CREDENTIALS", message: "Invalid" } }),

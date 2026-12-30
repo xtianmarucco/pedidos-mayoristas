@@ -40,17 +40,23 @@ export interface ApiRequestOptions {
 
 type UnauthorizedListener = () => void;
 
-let unauthorizedListener: UnauthorizedListener | null = null;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
 
 /**
- * Registers the callback run whenever an API call answers 401 (the session expired or was
- * revoked), so the app can send the user back to the login page. Returns an unsubscribe function.
+ * Subscribes `listener` to every unexpected 401 answered by the API (the session expired or was
+ * revoked), so the app can send the user back to the login page. Returns a function that
+ * unsubscribes this listener only.
  */
 export function onUnauthorized(listener: UnauthorizedListener): () => void {
-  unauthorizedListener = listener;
+  unauthorizedListeners.add(listener);
   return () => {
-    if (unauthorizedListener === listener) unauthorizedListener = null;
+    unauthorizedListeners.delete(listener);
   };
+}
+
+function notifyUnauthorized(): void {
+  // A copy: a listener may unsubscribe (or subscribe another) while being notified.
+  for (const listener of [...unauthorizedListeners]) listener();
 }
 
 /**
@@ -87,7 +93,7 @@ export async function apiRequest<S extends z.ZodType>(
 
   const body = await readJson(response);
   if (!response.ok) {
-    if (response.status === 401 && !options.expectUnauthorized) unauthorizedListener?.();
+    if (response.status === 401 && !options.expectUnauthorized) notifyUnauthorized();
     const envelope = errorResponseSchema.safeParse(body);
     if (envelope.success) {
       const { code, message, details } = envelope.data.error;
