@@ -208,11 +208,13 @@ describe("Vendedores page", () => {
     );
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Ana Pérez"));
 
-    fireEvent.click(
-      within(await screen.findByRole("row", { name: /Luis Díaz/ })).getByRole("button", {
-        name: "Reactivar",
-      }),
-    );
+    // Actions stay disabled until the PATCH settles and the list reloads; clicking earlier is a no-op.
+    const reactivate = await waitFor(() => {
+      const button = within(rowOf("Luis Díaz")).getByRole("button", { name: "Reactivar" });
+      expect(button).toBeEnabled();
+      return button;
+    });
+    fireEvent.click(reactivate);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/users/3",
