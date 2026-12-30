@@ -29,6 +29,14 @@ import { CreateOrder } from "./orders/application/create-order.js";
 import type { OrderRepository } from "./orders/application/order-repository.js";
 import { GetOrder, ListOrders } from "./orders/application/read-orders.js";
 import { ordersRouter } from "./orders/infrastructure/orders-router.js";
+import type { UserRepository } from "./users/application/user-repository.js";
+import {
+  CreateUser,
+  ListUsers,
+  ResetUserPassword,
+  UpdateUser,
+} from "./users/application/manage-users.js";
+import { usersRouter } from "./users/infrastructure/users-router.js";
 import { ListPaymentMethods } from "./payment-methods/application/list-payment-methods.js";
 import type { PaymentMethodRepository } from "./payment-methods/application/payment-method-repository.js";
 import { paymentMethodsRouter } from "./payment-methods/infrastructure/payment-methods-router.js";
@@ -45,6 +53,7 @@ export interface AppDependencies {
   readonly orders: OrderRepository;
   readonly auth: AuthRepository;
   readonly passwordHasher: PasswordHasher;
+  readonly users: UserRepository;
 }
 
 export interface AppOptions {
@@ -101,6 +110,15 @@ export function createApp(deps: AppDependencies, options: Partial<AppOptions> = 
       },
       secureCookies,
     ),
+  );
+  app.use(
+    "/users",
+    usersRouter({
+      listUsers: new ListUsers(deps.users),
+      createUser: new CreateUser(deps.users, deps.passwordHasher),
+      updateUser: new UpdateUser(deps.users),
+      resetUserPassword: new ResetUserPassword(deps.users, deps.passwordHasher),
+    }),
   );
   // Everything below needs a session once enforcement is switched on.
   if (authRequired) app.use(requireSession);

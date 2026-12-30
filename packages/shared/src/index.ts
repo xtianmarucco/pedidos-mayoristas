@@ -7,3 +7,4 @@ export * from "./orders/index.js";
 export * from "./payment-methods/index.js";
 export * from "./pricing/index.js";
 export * from "./products/index.js";
+export * from "./users/index.js";

@@ -11,6 +11,13 @@ import type {
 } from "../auth/application/auth-repository.js";
 import type { PasswordHasher } from "../auth/application/password-hasher.js";
 import type { AuthenticatedUser } from "../auth/domain/authenticated-user.js";
+import type {
+  NewUserAccount,
+  UserAccountChanges,
+  UserAccountStore,
+  UserRepository,
+} from "../users/application/user-repository.js";
+import { DuplicateEmailError, type UserAccount } from "../users/domain/user-account.js";
 import type { BusinessProfileRepository } from "../business-profile/application/business-profile-repository.js";
 import type { BusinessProfile } from "../business-profile/domain/business-profile.js";
 import type {
@@ -264,8 +271,11 @@ export type NewStoredUser = Pick<
   "email" | "name" | "role" | "passwordHash" | "mustChangePassword"
 >;
 
-/** Users and their sessions over plain arrays (the `users` and `sessions` tables). */
-export class InMemoryUserStore implements AuthRepository {
+/**
+ * Users and their sessions over plain arrays (the `users` and `sessions` tables), serving both
+ * the auth and the users-admin ports like the shared database does.
+ */
+export class InMemoryUserStore implements AuthRepository, UserRepository {
   users: StoredUser[] = [];
   sessions: NewSession[] = [];
 
@@ -343,6 +353,56 @@ export class InMemoryUserStore implements AuthRepository {
     this.sessions = this.sessions.filter((session) => session.expiresAt > now);
   }
 
+  async list(): Promise<UserAccount[]> {
+    return this.users.map(toUserAccount);
+  }
+
+  async findById(id: number): Promise<UserAccount | null> {
+    const user = this.users.find((candidate) => candidate.id === id);
+    return user ? toUserAccount(user) : null;
+  }
+
+  async create(input: NewUserAccount): Promise<UserAccount> {
+    if (this.users.some(({ email }) => email === input.email)) {
+      throw new DuplicateEmailError(input.email);
+    }
+    const { id } = await this.addUser(input);
+    return toUserAccount(this.requireUser(id));
+  }
+
+  async setTemporaryPassword(id: number, passwordHash: string): Promise<UserAccount> {
+    await this.setPassword(id, passwordHash, true);
+    return toUserAccount(this.requireUser(id));
+  }
+
+  async revokeSessions(userId: number): Promise<void> {
+    await this.deleteUserSessions(userId);
+  }
+
+  /** Restores the users when `work` throws, like a database rollback. */
+  async transaction<T>(work: (store: UserAccountStore) => Promise<T>): Promise<T> {
+    const snapshot = this.users.map((user) => ({ ...user }));
+    try {
+      return await work({
+        lockActiveAdminIds: async () =>
+          this.users
+            .filter(({ role, deactivatedAt }) => role === "ADMIN" && deactivatedAt === null)
+            .map(({ id }) => id),
+        findById: (id) => this.findById(id),
+        update: async (id, changes: UserAccountChanges) => {
+          const user = this.requireUser(id);
+          if (changes.name !== undefined) user.name = changes.name;
+          if (changes.role !== undefined) user.role = changes.role;
+          if (changes.deactivatedAt !== undefined) user.deactivatedAt = changes.deactivatedAt;
+          return toUserAccount(user);
+        },
+      });
+    } catch (error) {
+      this.users = snapshot;
+      throw error;
+    }
+  }
+
   protected requireUser(userId: number): StoredUser {
     const user = this.users.find(({ id }) => id === userId);
     if (!user) throw new Error(`Unknown user ${userId}`);
@@ -360,6 +420,18 @@ function toAuthenticatedUser(user: StoredUser): AuthenticatedUser {
   };
 }
 
+function toUserAccount(user: StoredUser): UserAccount {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    role: user.role,
+    active: user.deactivatedAt === null,
+    mustChangePassword: user.mustChangePassword,
+    createdAt: user.createdAt,
+  };
+}
+
 function toCredentials(user: StoredUser): UserCredentials {
   return {
     user: toAuthenticatedUser(user),
@@ -371,19 +443,21 @@ function toCredentials(user: StoredUser): UserCredentials {
 /** In-memory dependencies; `auth` is the concrete store so tests can add users. */
 export type TestDependencies = {
   -readonly [K in keyof AppDependencies]: AppDependencies[K];
-} & { auth: InMemoryUserStore };
+} & { auth: InMemoryUserStore; users: InMemoryUserStore };
 
 /** Dependencies backed by in-memory ports; pass `overrides` to control one of them. */
 export function createTestDependencies(
   overrides: Partial<TestDependencies> = {},
 ): TestDependencies {
+  const userStore = new InMemoryUserStore();
   return {
     businessProfile: new InMemoryBusinessProfileRepository(),
     customers: new InMemoryCustomerRepository(),
     products: new InMemoryProductCatalogRepository(),
     paymentMethods: new InMemoryPaymentMethodRepository(),
     orders: new InMemoryOrderRepository(),
-    auth: new InMemoryUserStore(),
+    auth: userStore,
+    users: userStore,
     passwordHasher: new FakePasswordHasher(),
     ...overrides,
   };

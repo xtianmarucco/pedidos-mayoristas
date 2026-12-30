@@ -1,4 +1,5 @@
-import { Prisma, type PrismaClient } from "../../generated/prisma/client.js";
+import { isUniqueViolation } from "../../db/unique-violation.js";
+import type { Prisma, PrismaClient } from "../../generated/prisma/client.js";
 import type {
   CreateOrderStore,
   IdempotentOrder,
@@ -182,31 +183,10 @@ class PrismaCreateOrderStore implements CreateOrderStore {
         select: orderSelect,
       });
     } catch (error) {
-      if (isIdempotencyKeyViolation(error)) {
+      if (isUniqueViolation(error, "idempotencyKey", IDEMPOTENCY_KEY_INDEX)) {
         throw new DuplicateIdempotencyKeyError(order.idempotencyKey);
       }
       throw error;
     }
   }
-}
-
-/**
- * P2002 on `orders.idempotencyKey`. With the `pg` driver adapter the violated index is reported in
- * `meta.driverAdapterError.cause.constraint` instead of `meta.target`; both shapes are accepted.
- */
-function isIdempotencyKeyViolation(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") {
-    return false;
-  }
-  const meta = error.meta as
-    | {
-        target?: unknown;
-        driverAdapterError?: {
-          cause?: { constraint?: { index?: unknown; fields?: unknown } };
-        };
-      }
-    | undefined;
-  const constraint = meta?.driverAdapterError?.cause?.constraint;
-  const names = [meta?.target, constraint?.index, constraint?.fields].flat();
-  return names.some((name) => name === "idempotencyKey" || name === IDEMPOTENCY_KEY_INDEX);
 }

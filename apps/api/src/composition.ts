@@ -6,6 +6,7 @@ import { PrismaCustomerRepository } from "./customers/infrastructure/prisma-cust
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { PrismaOrderRepository } from "./orders/infrastructure/prisma-order-repository.js";
 import { PrismaPaymentMethodRepository } from "./payment-methods/infrastructure/prisma-payment-method-repository.js";
+import { PrismaUserRepository } from "./users/infrastructure/prisma-user-repository.js";
 import { PrismaProductCatalogRepository } from "./products/infrastructure/prisma-product-catalog-repository.js";
 
 /** Composition root: wires the Prisma adapters into the application ports. */
@@ -18,5 +19,6 @@ export function createPrismaDependencies(prisma: PrismaClient): AppDependencies 
     orders: new PrismaOrderRepository(prisma),
     auth: new PrismaAuthRepository(prisma),
     passwordHasher: new Argon2PasswordHasher(),
+    users: new PrismaUserRepository(prisma),
   };
 }
