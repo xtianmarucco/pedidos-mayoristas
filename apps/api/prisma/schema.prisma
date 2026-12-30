@@ -17,6 +17,9 @@
 // - `orders_total_cents_check`
 // - `order_items_quantity_check`, `order_items_list_unit_price_cents_check`,
 //   `order_items_unit_price_cents_check`, `order_items_line_total_cents_check`
+// and in migration `*_users_sessions`:
+// - `users_email_lowercase_check` (emails are stored trimmed and lowercased, so the unique index
+//   is case-insensitive)
 
 generator client {
   provider            = "prisma-client"
@@ -51,6 +54,50 @@ enum PaymentStatus {
   ON_ACCOUNT
 
   @@map("payment_status")
+}
+
+/// ADMIN manages user accounts; SELLER creates orders. Both see every order.
+enum UserRole {
+  ADMIN
+  SELLER
+
+  @@map("user_role")
+}
+
+/// An account that logs in with email and password. Created by an admin (no self-signup) and
+/// deactivated, never deleted, so orders keep their seller.
+model User {
+  id                 Int       @id @default(autoincrement())
+  /// Trimmed and lowercased (CHECK `users_email_lowercase_check`), so uniqueness ignores case.
+  email              String    @unique
+  name               String
+  /// Argon2id hash in PHC string format.
+  passwordHash       String
+  role               UserRole
+  /// Set for new accounts and after an admin reset: only a password change is allowed.
+  mustChangePassword Boolean   @default(true)
+  /// Deactivated users cannot log in; their sessions are revoked.
+  deactivatedAt      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  sessions           Session[]
+  orders             Order[]
+
+  @@map("users")
+}
+
+/// Server-side login session. The cookie holds a random token; only its SHA-256 is stored.
+model Session {
+  id        Int      @id @default(autoincrement())
+  tokenHash String   @unique
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Sliding expiry, extended when the session is used.
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("sessions")
 }
 
 /// Single row (id = 1) holding the business data printed on receipts and order numbering.
@@ -184,11 +231,17 @@ model Order {
   idempotencyKey    String?           @unique
   /// SHA-256 of the canonical request that created the order; a reused key must match it.
   requestHash       String?
+  /// Logged-in user who created the order; null for orders created without a session.
+  createdByUserId   Int?
+  createdBy         User?             @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  /// Seller name snapshot at issue time (printed on the receipt).
+  sellerName        String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   items             OrderItem[]
 
   @@index([customerId, issuedAt])
+  @@index([createdByUserId])
   @@map("orders")
 }
 

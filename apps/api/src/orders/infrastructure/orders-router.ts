@@ -11,6 +11,7 @@ import {
   type OrderSummaryResponse,
 } from "@pedidos/shared";
 
+import { currentSession } from "../../auth/infrastructure/session-middleware.js";
 import { BadRequestError } from "../../common/errors.js";
 import { parseRequest } from "../../common/http/validation.js";
 import type { CreateOrder } from "../application/create-order.js";
@@ -31,7 +32,9 @@ export function ordersRouter({ createOrder, listOrders, getOrder }: OrderUseCase
   router.post("/", async (req, res) => {
     const idempotencyKey = parseIdempotencyKey(req.get(IDEMPOTENCY_KEY_HEADER));
     const input = parseRequest(createOrderRequestSchema, req.body);
-    const { order, replayed } = await createOrder.execute(input, idempotencyKey);
+    const user = currentSession(res)?.user;
+    const seller = user ? { id: user.id, name: user.name } : null;
+    const { order, replayed } = await createOrder.execute(input, idempotencyKey, seller);
     if (replayed) res.status(200).set(IDEMPOTENT_REPLAYED_HEADER, "true");
     else res.status(201);
     res.location(`/orders/${order.id}`).json(toOrderResponse(order));
@@ -84,6 +87,7 @@ function toSummaryResponse(order: OrderSummary): OrderSummaryResponse {
     totalCents: order.totalCents,
     fulfillmentStatus: order.fulfillmentStatus,
     paymentStatus: order.paymentStatus,
+    sellerName: order.sellerName,
   };
 }
 
@@ -96,6 +100,7 @@ function toOrderResponse(order: Order): OrderResponse {
     postalCode: order.postalCode,
     priceListId: order.priceListId,
     observation: order.observation,
+    createdByUserId: order.createdByUserId,
     items: [...order.items],
   };
 }

@@ -14,7 +14,9 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:seed": "prisma db seed"
+    "db:seed": "prisma db seed",
+    "create-admin": "node --env-file-if-exists=.env dist/users/cli/create-admin.js",
+    "create-admin:dev": "tsx --conditions=source --env-file-if-exists=.env src/users/cli/create-admin.ts"
   },
   "dependencies": {
     "@pedidos/shared": "workspace:*",

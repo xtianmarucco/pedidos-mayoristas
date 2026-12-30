@@ -4,6 +4,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createApp } from "../../app.js";
+import { Argon2PasswordHasher } from "../../auth/infrastructure/argon2-password-hasher.js";
 import { createPrismaDependencies } from "../../composition.js";
 import { createPrismaClient } from "../../db/client.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
@@ -41,6 +42,8 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   let app: ReturnType<typeof createApp>;
   let initialNextOrderNumber: number | undefined;
   const createdOrderIds = new Set<number>();
+  /** Fixture seller, deleted after its orders (orders restrict deleting their seller). */
+  const sellerEmail = `seller-${randomUUID()}@test.invalid`;
 
   let customerId: number;
   let currentAccountId: number;
@@ -90,6 +93,7 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
       if (createdOrderIds.size > 0) {
         await prisma.order.deleteMany({ where: { id: { in: [...createdOrderIds] } } });
       }
+      await prisma.user.deleteMany({ where: { email: sellerEmail } });
       if (initialNextOrderNumber !== undefined) {
         const numberedMeanwhile = await prisma.order.count({
           where: { number: { gte: initialNextOrderNumber } },
@@ -270,5 +274,33 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
       expect(await prisma.order.count({ where: { idempotencyKey: key } })).toBe(1);
       expect(await nextOrderNumber()).toBe(before + 1);
     });
+  });
+
+  it("records the logged-in seller on the order", async () => {
+    const seller = await prisma.user.create({
+      data: {
+        email: sellerEmail,
+        name: "Ana Pérez",
+        role: "SELLER",
+        mustChangePassword: false,
+        passwordHash: await new Argon2PasswordHasher().hash("seller-password"),
+      },
+    });
+    const login = await request(app)
+      .post("/auth/login")
+      .send({ email: sellerEmail, password: "seller-password" });
+    const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+
+    const response = await request(app)
+      .post("/orders")
+      .set("Cookie", cookie)
+      .set("Idempotency-Key", randomUUID())
+      .send({ customerId, paymentMethodId: currentAccountId, items: items.slice(0, 1) });
+    if (response.status === 201) createdOrderIds.add(response.body.id as number);
+
+    expect(response.status).toBe(201);
+    expect(response.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
+    const detail = await request(app).get(`/orders/${response.body.id}`);
+    expect(detail.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
   });
 });

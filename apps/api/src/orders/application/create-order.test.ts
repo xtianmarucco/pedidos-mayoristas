@@ -346,3 +346,19 @@ describe("createOrderRequestHash", () => {
     );
   });
 });
+
+describe("CreateOrder seller", () => {
+  it("stores the seller id and a snapshot of the seller name", async () => {
+    const { createOrder } = setup();
+
+    const { order } = await createOrder.execute(baseInput, randomUUID(), { id: 9, name: "Ana" });
+
+    expect(order).toMatchObject({ createdByUserId: 9, sellerName: "Ana" });
+  });
+
+  it("stores no seller when the order is created without a session", async () => {
+    const { create } = setup();
+
+    expect(await create(baseInput)).toMatchObject({ createdByUserId: null, sellerName: null });
+  });
+});

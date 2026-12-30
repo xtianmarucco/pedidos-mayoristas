@@ -28,6 +28,8 @@ export interface OrderSummary {
   readonly totalCents: number;
   readonly fulfillmentStatus: FulfillmentStatus;
   readonly paymentStatus: PaymentStatus;
+  /** Seller name snapshot; null for orders created without a session. */
+  readonly sellerName: string | null;
 }
 
 /** A saved order. Customer and product fields are snapshots taken when it was issued. */
@@ -38,6 +40,8 @@ export interface Order extends OrderSummary {
   readonly postalCode: string | null;
   readonly priceListId: number;
   readonly observation: string | null;
+  /** User who created the order; null for orders created without a session. */
+  readonly createdByUserId: number | null;
   /** Lines in the order they were requested. */
   readonly items: ReadonlyArray<OrderItem>;
 }
@@ -71,6 +75,14 @@ export interface NewOrder {
   readonly idempotencyKey: string;
   /** Hash of the request that created the order (see `createOrderRequestHash`). */
   readonly requestHash: string;
+  readonly createdByUserId: number | null;
+  readonly sellerName: string | null;
+}
+
+/** The logged-in user creating an order, recorded as its seller. */
+export interface OrderSeller {
+  readonly id: number;
+  readonly name: string;
 }
 
 /**

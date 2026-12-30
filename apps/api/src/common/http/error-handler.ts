@@ -1,7 +1,16 @@
 import type { ErrorRequestHandler, RequestHandler, Response } from "express";
 import type { ErrorResponse } from "@pedidos/shared";
 
-import { BadRequestError, BusinessRuleError, NotFoundError, ValidationError } from "../errors.js";
+import {
+  BadRequestError,
+  BusinessRuleError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  TooManyRequestsError,
+  UnauthorizedError,
+  ValidationError,
+} from "../errors.js";
 
 /** Answers 404 for any request no router handled. */
 export const notFoundHandler: RequestHandler = (req, res) => {
@@ -21,10 +30,19 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
     sendError(res, 400, error.code, error.message, error.issues);
   } else if (error instanceof BadRequestError) {
     sendError(res, 400, error.code, error.message);
+  } else if (error instanceof UnauthorizedError) {
+    sendError(res, 401, error.code, error.message);
+  } else if (error instanceof ForbiddenError) {
+    sendError(res, 403, error.code, error.message);
   } else if (error instanceof NotFoundError) {
     sendError(res, 404, error.code, error.message);
+  } else if (error instanceof ConflictError) {
+    sendError(res, 409, error.code, error.message);
   } else if (error instanceof BusinessRuleError) {
     sendError(res, 422, error.code, error.message, error.details);
+  } else if (error instanceof TooManyRequestsError) {
+    res.set("Retry-After", String(error.retryAfterSeconds));
+    sendError(res, 429, error.code, error.message);
   } else if (isClientHttpError(error)) {
     // Raised by `express.json()` (malformed JSON, payload too large, ...).
     if (error.type === "entity.parse.failed") {

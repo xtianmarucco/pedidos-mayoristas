@@ -1,0 +1,112 @@
+# Feature: seller-auth
+
+## Objective
+
+Sellers log in with their own account, and every order records which seller took it. Replaces the shared nginx basic-auth password added for the first deployment.
+
+## Problem
+
+Today anyone who knows the shared basic-auth password can do everything, and orders do not say who created them. The owner needs per-seller accountability and a way to manage seller accounts.
+
+## Why
+
+Accountability per order (and on the printed receipt), revocable access per person, and a real access gate for an app that holds customer personal data.
+
+## Decisions (owner, 2026-12-30)
+
+- Roles (option C): `ADMIN` creates, edits, deactivates sellers and resets their passwords; `SELLER` creates orders. **Both roles see all orders.**
+- Login with **email + password**. No self-signup: accounts are created by an admin.
+- Forgotten password: **the admin resets it** to a temporary password; the user must change it on next login. No email sending in this version.
+- The **receipt PDF shows the seller** ("VENDEDOR: …").
+- The nginx **basic auth is removed** once login exists (single login); the login endpoint gets brute-force protection.
+
+## Scope
+
+- Data: `User` (email unique case-insensitive, name, password hash, role, must-change-password flag, active flag/deactivation, timestamps), server-side `Session` (hashed random token, user, expiry), `Order.createdByUserId` + seller name snapshot. Existing orders keep a null seller.
+- API: `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`; admin-only `GET/POST /users`, `PATCH /users/:id`, `POST /users/:id/reset-password`. Every other route except `/health` and `/auth/login` requires a session; a user flagged must-change-password can only call `/auth/me`, `/auth/change-password` and `/auth/logout`.
+- Security: argon2id (or bcrypt if argon2 is impractical) password hashing; `httpOnly`, `SameSite=Lax`, `Secure` (in production) session cookie; CSRF protection for state-changing requests (Origin / Sec-Fetch-Site check); login rate limiting per IP and per email with generic error messages; `trust proxy` configured for Traefik → nginx → API; deactivating a user or resetting the password revokes their sessions.
+- Orders record the logged-in seller (snapshot name); list, detail and receipt PDF show it.
+- Web: login page, session-aware app shell (user name, role, logout), forced password change screen, admin "Vendedores" page (list, create with temporary password, edit name/role, deactivate/reactivate, reset password), route guards.
+- Bootstrap: a CLI command to create the first admin inside the API container (password not echoed nor stored in shell history where avoidable).
+- Deployment: remove nginx basic auth and the `BASIC_AUTH_*` variables; README updates (create first admin, seed command with `cd /app/apps/api`, removed basic auth).
+
+Out of scope: email-based recovery, customer portal (V5), audit log of state changes, 2FA.
+
+## Constraints
+
+- Hexagonal / screaming architecture per feature (`apps/api/src/auth`, `apps/api/src/users`); zod schemas in `@pedidos/shared`.
+- Code in English, UI in Spanish.
+- Test-first where a runnable deterministic test exists.
+- Integration tests must not destroy unrelated data in the dev database (the owner tests locally).
+
+## Acceptance criteria
+
+- Without a session every protected API route answers 401 and the web redirects to the login page.
+- An admin can create a seller with a temporary password; the seller logs in, is forced to change it, then can create orders; the order, its detail, the list and the PDF show the seller's name.
+- A deactivated seller cannot log in and their open sessions stop working immediately.
+- Brute-force attempts on `/auth/login` are throttled; error messages never reveal whether the email exists.
+- Production stack works behind Traefik/nginx without basic auth, with secure cookies over HTTPS.
+
+## Delivery strategy
+
+`ask-on-risk`. Forecast ~2,000–2,500 authored changed lines across ~7 tasks. Chain strategy chosen by the owner: **stacked-to-main** (2026-12-30, replacing an earlier feature-branch-chain choice). Each PR merges into `main` as soon as it is reviewed.
+
+Because every slice reaches `main` and production on its own, **session enforcement stays off until the last PR**: PR 1 ships the auth endpoints, users admin and seller attribution, but existing routes do not require a session yet (orders created without a session keep a null seller). PR 3 turns enforcement on and removes nginx basic auth in the same change. Between PR 2 and PR 3, production may ask for both basic auth and login; deploy them close together.
+
+| PR  | Branch                       | Base (while open)                      | Tasks |
+| --- | ---------------------------- | -------------------------------------- | ----- |
+| 1   | `feat/seller-auth-01-api`    | `main`                                 | A1–A4 |
+| 2   | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api`, then `main` | A5–A6 |
+| 3   | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web`, then `main` | A7    |
+
+When a PR merges, the next one is rebased onto `main` and retargeted to `main`. The local `feat/seller-auth` branch is no longer used.
+
+## Tasks
+
+- [x] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
+- [x] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit (enforcement on existing routes is wired but switched on only in A7)
+- [x] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
+- [x] A4 Orders record the seller (API + shared schemas; list/detail expose it)
+- [x] A4b Review follow-ups: throttle reservation, dummy-hash retry, atomic password change, admin unlock of the per-email login lockout
+- [ ] A5 Web: login, session handling, forced password change, logout, route guards
+- [ ] A6 Web: "Vendedores" admin page + seller in order list/detail/receipt PDF
+- [ ] A7 Deploy: require a session on every protected route, remove nginx basic auth and `BASIC_AUTH_*`, secure cookie config, README (first admin, seed `cd`, auth)
+
+## Progress / evidence
+
+| Task | Route     | Commit  | Checks                                                                                                                                                                                                                                                                                                                                                                   | Review  |
+| ---- | --------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| A1   | delegated | 99a9661 | RED→GREEN `auth-schema.int.test.ts` (4 failed → 4 passed); typecheck, lint, test, test:int (25 passed), build OK; migration matches schema (empty diff)                                                                                                                                                                                                                  | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
+| A2   | delegated | cc5bfe9 | RED (6 auth test files failing: missing modules) → GREEN (api 142 unit, shared 71); test:int 27 passed incl. `auth.int.test.ts` with real argon2id; typecheck, lint, build OK. ~1.9k lines (about half tests): exceeds the 400-line heuristic as one coherent auth unit                                                                                                  | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
+| A3   | delegated | 28b77a9 | RED (`users-router.test.ts` 8 failing: routes missing) → GREEN (api 151 unit, shared 75; shared users schema tests written with the code, no RED); test:int 30 passed incl. `users.int.test.ts`; CLI exercised against the dev DB (create, duplicate email, short password, mismatch; fixture removed) and built `npm run create-admin` boots; typecheck, lint, build OK | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
+| A4   | delegated | 15bac14 | RED (6 order tests failing) → GREEN (api 155 unit, shared 76); test:int 31 passed incl. seller recorded against the seeded DB; no leftover test users/sessions; typecheck, lint, build OK                                                                                                                                                                                | A1–A4 reviewed together: high (auth), granted, approved and acknowledged (lineage review-b59cb3c94e49dd09) |
+| A4b  | delegated | a90e1fc, 7dc483f, bd6297d, cf2e89d | RED→GREEN per fix: parallel login/change-password attempts reached the hasher 6/2 and 7/5 times → 2 and 5; flaky dummy hash kept failing → retried; failed session revocation left the new password → rolled back; admin reset/reactivation left the seller at 429 → 200. api 164 unit; test:int 32 passed incl. Prisma `changePassword` (written after the change, no RED); typecheck, lint, test, build OK | high (auth), granted, approved and acknowledged (lineage review-62728101e395af6c) |
+
+## Open assumptions
+
+- Hashing uses Node's built-in `crypto.argon2` (argon2id, m=19456 KiB, t=2, p=1); verified present in `node:24-bookworm-slim` (v24.24.0), so no native npm module or `allowBuilds` change. Requires Node >= 24.7.
+- `AUTH_REQUIRED` (default `false`) and `TRUST_PROXY` (default `2`) are documented in `apps/api/.env.example`; `docker-compose.prod.yml` / `.env.prod.example` must pass `AUTH_REQUIRED=true` in A7.
+- Temporary passwords are generated by the API (12 chars, no look-alikes) and returned once by `POST /users` and `POST /users/:id/reset-password`. `create-admin` sets the typed password without forcing a change. Production: `npm run create-admin` in `/app/apps/api` of the API container.
+- `sellerName` / `createdByUserId` are `nullable().optional()` in `@pedidos/shared` so the untouched web fixtures still typecheck; A6 should make them required once the web fixtures include them.
+- Session cookie is `pm_session`; login throttling: 5 failures per email (from any IP) and 20 per IP per 15 minutes (in memory). Each attempt is counted when it starts and given back on success, so parallel guesses cannot exceed the limits. Accepted tradeoff (owner): anyone who knows a seller's email can keep it locked out; an admin unlocks it by resetting the password or reactivating the account.
+
+- Session lifetime: 7 days, refreshed on use; the owner can ask for shorter.
+- Existing local/production orders (e.g. 3261) keep `createdByUserId = null` and show no seller.
+
+## Next step
+
+A1–A4 done and reviewed on `feat/seller-auth-01-api`; A4b fixed the four advisory warnings below and was reviewed. Owner decides on the A4b advisory findings, then PR 1 and A5–A6 on `feat/seller-auth-02-web`.
+
+### Advisory review findings (non-blocking, A4b)
+
+- Infrastructure errors (DB outage, hasher failure) during login stay counted as failed guesses against the email and IP, because attempts are reserved up front (`apps/api/src/auth/application/login.ts:40-41`). Reported by resilience and reliability.
+- In-memory `changePassword` rollback keeps a reference to the sessions array instead of a copy (`apps/api/src/test-support/in-memory.ts:321-330`); test double only.
+- Suggestions only: `PATCH active:true` on an already active user also unlocks; `recordSuccess` can decrement a newer IP window.
+
+### Advisory review findings (non-blocking, A1–A4)
+
+- Fixed in a90e1fc: Login throttle is check-then-act: parallel bursts pass `assertAllowed` before any `recordFailure` (`apps/api/src/auth/application/login.ts:40-48`). Reported by risk and reliability.
+- Fixed in 7dc483f: Dummy-hash promise is cached even if it rejects, turning unknown-email logins into 500s until restart (`apps/api/src/auth/application/login.ts:64-67`).
+- Fixed in bd6297d: Change password updates the hash and revokes sessions in two statements without a transaction (`apps/api/src/auth/application/change-password.ts:41-43`).
+- Fixed in cf2e89d (admin unlock via reset-password and reactivation; per-email keying kept by owner decision): Per-email lockout lets anyone keep a seller locked out; admin has no unlock path (`apps/api/src/auth/application/login-rate-limiter.ts:37-49`).
+- Suggestions only: duplicated argon2 version, duplicated email-taken message, must-change allowlist doc drift, nested ternary, integration test order coupling, untested session refresh cookie, login housekeeping coupling.

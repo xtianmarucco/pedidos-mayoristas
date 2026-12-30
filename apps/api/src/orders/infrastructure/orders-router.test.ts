@@ -7,6 +7,7 @@ import { createApp } from "../../app.js";
 import {
   CURRENT_ACCOUNT_PAYMENT_METHOD,
   createTestDependencies,
+  FakePasswordHasher,
   InMemoryOrderRepository,
 } from "../../test-support/in-memory.js";
 
@@ -71,6 +72,8 @@ describe("POST /orders", () => {
       fulfillmentStatus: "PENDING",
       paymentStatus: "UNPAID",
       observation: null,
+      createdByUserId: null,
+      sellerName: null,
       totalCents: 2_580_000,
       items: [
         {
@@ -226,6 +229,7 @@ describe("GET /orders", () => {
           totalCents: 2_580_000,
           fulfillmentStatus: "PENDING",
           paymentStatus: "UNPAID",
+          sellerName: null,
         },
       ],
     });
@@ -273,5 +277,43 @@ describe("GET /orders/:id", () => {
       code: "VALIDATION_ERROR",
       details: [expect.objectContaining({ path: "id" })],
     });
+  });
+});
+
+describe("orders record the seller", () => {
+  it("snapshots the logged-in user as the seller, in the detail and the list", async () => {
+    const orders = setup().orders;
+    const deps = createTestDependencies({ orders });
+    const seller = await deps.auth.addUser({
+      email: "ana@example.com",
+      name: "Ana Pérez",
+      role: "SELLER",
+      passwordHash: await new FakePasswordHasher().hash("seller-password"),
+      mustChangePassword: false,
+    });
+    const app = createApp(deps);
+    const login = await request(app)
+      .post("/auth/login")
+      .send({ email: "ana@example.com", password: "seller-password" });
+    const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+
+    const created = await request(app)
+      .post("/orders")
+      .set("Cookie", cookie)
+      .set("Idempotency-Key", randomUUID())
+      .send(body);
+
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
+    const list = await request(app).get("/orders");
+    expect(list.body.orders[0]).toMatchObject({ sellerName: "Ana Pérez" });
+  });
+
+  it("leaves the seller empty for an order created without a session", async () => {
+    const { app } = setup();
+
+    const created = await postOrder(app, body);
+
+    expect(created.body).toMatchObject({ createdByUserId: null, sellerName: null });
   });
 });
