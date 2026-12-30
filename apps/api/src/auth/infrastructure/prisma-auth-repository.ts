@@ -36,16 +36,20 @@ export class PrismaAuthRepository implements AuthRepository {
     return found && toCredentials(found);
   }
 
-  setPassword(
+  async changePassword(
     userId: number,
     passwordHash: string,
-    mustChangePassword: boolean,
+    keepTokenHash: string,
   ): Promise<AuthenticatedUser> {
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: { passwordHash, mustChangePassword },
-      select: userSelect,
-    });
+    const [user] = await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { passwordHash, mustChangePassword: false },
+        select: userSelect,
+      }),
+      this.prisma.session.deleteMany({ where: { userId, tokenHash: { not: keepTokenHash } } }),
+    ]);
+    return user;
   }
 
   async createSession(session: NewSession): Promise<void> {

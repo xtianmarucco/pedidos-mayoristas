@@ -40,8 +40,6 @@ export class ChangePassword {
     this.limiter.recordSuccess(input.clientIp, email, this.now());
 
     const passwordHash = await this.hasher.hash(input.newPassword);
-    const user = await this.auth.setPassword(input.userId, passwordHash, false);
-    await this.auth.deleteUserSessions(input.userId, input.currentTokenHash);
-    return user;
+    return this.auth.changePassword(input.userId, passwordHash, input.currentTokenHash);
   }
 }

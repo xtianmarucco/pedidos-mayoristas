@@ -7,8 +7,14 @@ import { LoginRateLimiter } from "./login-rate-limiter.js";
 
 const now = new Date("2026-12-30T12:00:00Z");
 
-async function setup() {
-  const store = new InMemoryUserStore();
+/** A store whose session revocation fails, to prove the password change is all or nothing. */
+class FailingRevocationStore extends InMemoryUserStore {
+  override async deleteUserSessions(): Promise<void> {
+    throw new Error("database unavailable");
+  }
+}
+
+async function setup(store = new InMemoryUserStore()) {
   const hasher = new FakePasswordHasher();
   const user = await store.addUser({
     email: "ana@example.com",
@@ -88,5 +94,24 @@ describe("ChangePassword", () => {
     expect(hasher.verifications).toBe(5);
     const reasons = results.map((result) => result.status === "rejected" && result.reason);
     expect(reasons.filter((reason) => reason instanceof TooManyRequestsError)).toHaveLength(2);
+  });
+
+  it("keeps the old password when the other sessions cannot be revoked", async () => {
+    const { store, hasher, user, changePassword } = await setup(new FailingRevocationStore());
+
+    await expect(
+      changePassword.execute({
+        userId: user.id,
+        currentTokenHash: "current",
+        clientIp: "1.1.1.1",
+        currentPassword: "temporary-pw",
+        newPassword: "my-new-password",
+      }),
+    ).rejects.toThrow("database unavailable");
+
+    const stored = await store.findCredentialsById(user.id);
+    expect(await hasher.verify(stored!.passwordHash, "temporary-pw")).toBe(true);
+    expect(stored!.user.mustChangePassword).toBe(true);
+    expect(store.sessions).toHaveLength(2);
   });
 });

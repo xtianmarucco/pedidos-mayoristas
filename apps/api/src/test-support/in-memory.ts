@@ -312,15 +312,23 @@ export class InMemoryUserStore implements AuthRepository, UserRepository {
     return user ? toCredentials(user) : null;
   }
 
-  async setPassword(
+  /** Restores the users and sessions when revoking fails, like a database rollback. */
+  async changePassword(
     userId: number,
     passwordHash: string,
-    mustChangePassword: boolean,
+    keepTokenHash: string,
   ): Promise<AuthenticatedUser> {
-    const user = this.requireUser(userId);
-    user.passwordHash = passwordHash;
-    user.mustChangePassword = mustChangePassword;
-    return toAuthenticatedUser(user);
+    const users = this.users.map((user) => ({ ...user }));
+    const sessions = this.sessions;
+    try {
+      this.setPassword(userId, passwordHash, false);
+      await this.deleteUserSessions(userId, keepTokenHash);
+      return toAuthenticatedUser(this.requireUser(userId));
+    } catch (error) {
+      this.users = users;
+      this.sessions = sessions;
+      throw error;
+    }
   }
 
   async createSession(session: NewSession): Promise<void> {
@@ -377,7 +385,7 @@ export class InMemoryUserStore implements AuthRepository, UserRepository {
   }
 
   async setTemporaryPassword(id: number, passwordHash: string): Promise<UserAccount> {
-    await this.setPassword(id, passwordHash, true);
+    this.setPassword(id, passwordHash, true);
     return toUserAccount(this.requireUser(id));
   }
 
@@ -407,6 +415,12 @@ export class InMemoryUserStore implements AuthRepository, UserRepository {
       this.users = snapshot;
       throw error;
     }
+  }
+
+  private setPassword(userId: number, passwordHash: string, mustChangePassword: boolean): void {
+    const user = this.requireUser(userId);
+    user.passwordHash = passwordHash;
+    user.mustChangePassword = mustChangePassword;
   }
 
   protected requireUser(userId: number): StoredUser {

@@ -9,6 +9,7 @@ import { createPrismaClient } from "../../db/client.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
 import { hashSessionToken } from "../application/session-tokens.js";
 import { Argon2PasswordHasher } from "./argon2-password-hasher.js";
+import { PrismaAuthRepository } from "./prisma-auth-repository.js";
 import { SESSION_COOKIE_NAME } from "./session-cookie.js";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -94,5 +95,39 @@ describe.skipIf(!databaseUrl)("auth (database)", () => {
       (await request(app).post("/auth/login").send({ email, password: "a-permanent-password" }))
         .status,
     ).toBe(401);
+  });
+
+  it("changes the password and revokes every other session of the user in one go", async () => {
+    const other = await prisma.user.create({
+      data: {
+        email: `other-${suffix}@test.invalid`,
+        name: "Other seller",
+        role: "SELLER",
+        passwordHash: "old-hash",
+        mustChangePassword: true,
+      },
+    });
+    const expiresAt = new Date(Date.now() + 60_000);
+    await prisma.session.createMany({
+      data: ["keep", "other-device", "another-device"].map((name) => ({
+        tokenHash: `${name}-${suffix}`,
+        userId: other.id,
+        expiresAt,
+      })),
+    });
+
+    const updated = await new PrismaAuthRepository(prisma).changePassword(
+      other.id,
+      "new-hash",
+      `keep-${suffix}`,
+    );
+
+    expect(updated).toMatchObject({ id: other.id, mustChangePassword: false });
+    expect(await prisma.user.findUnique({ where: { id: other.id } })).toMatchObject({
+      passwordHash: "new-hash",
+      mustChangePassword: false,
+    });
+    const sessions = await prisma.session.findMany({ where: { userId: other.id } });
+    expect(sessions.map(({ tokenHash }) => tokenHash)).toEqual([`keep-${suffix}`]);
   });
 });

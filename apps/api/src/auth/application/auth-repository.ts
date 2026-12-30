@@ -26,11 +26,14 @@ export interface AuthRepository {
   /** `email` is already normalized (trimmed, lowercased). */
   findCredentialsByEmail(email: string): Promise<UserCredentials | null>;
   findCredentialsById(userId: number): Promise<UserCredentials | null>;
-  /** Replaces the password hash and sets the must-change flag; returns the updated user. */
-  setPassword(
+  /**
+   * In one transaction: replaces the password hash with one the user chose, clears the
+   * must-change flag and revokes every other session but `keepTokenHash`. Returns the updated user.
+   */
+  changePassword(
     userId: number,
     passwordHash: string,
-    mustChangePassword: boolean,
+    keepTokenHash: string,
   ): Promise<AuthenticatedUser>;
 
   createSession(session: NewSession): Promise<void>;
