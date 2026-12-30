@@ -1,0 +1,85 @@
+# Feature: seller-auth
+
+## Objective
+
+Sellers log in with their own account, and every order records which seller took it. Replaces the shared nginx basic-auth password added for the first deployment.
+
+## Problem
+
+Today anyone who knows the shared basic-auth password can do everything, and orders do not say who created them. The owner needs per-seller accountability and a way to manage seller accounts.
+
+## Why
+
+Accountability per order (and on the printed receipt), revocable access per person, and a real access gate for an app that holds customer personal data.
+
+## Decisions (owner, 2026-12-30)
+
+- Roles (option C): `ADMIN` creates, edits, deactivates sellers and resets their passwords; `SELLER` creates orders. **Both roles see all orders.**
+- Login with **email + password**. No self-signup: accounts are created by an admin.
+- Forgotten password: **the admin resets it** to a temporary password; the user must change it on next login. No email sending in this version.
+- The **receipt PDF shows the seller** ("VENDEDOR: …").
+- The nginx **basic auth is removed** once login exists (single login); the login endpoint gets brute-force protection.
+
+## Scope
+
+- Data: `User` (email unique case-insensitive, name, password hash, role, must-change-password flag, active flag/deactivation, timestamps), server-side `Session` (hashed random token, user, expiry), `Order.createdByUserId` + seller name snapshot. Existing orders keep a null seller.
+- API: `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`; admin-only `GET/POST /users`, `PATCH /users/:id`, `POST /users/:id/reset-password`. Every other route except `/health` and `/auth/login` requires a session; a user flagged must-change-password can only call `/auth/me`, `/auth/change-password` and `/auth/logout`.
+- Security: argon2id (or bcrypt if argon2 is impractical) password hashing; `httpOnly`, `SameSite=Lax`, `Secure` (in production) session cookie; CSRF protection for state-changing requests (Origin / Sec-Fetch-Site check); login rate limiting per IP and per email with generic error messages; `trust proxy` configured for Traefik → nginx → API; deactivating a user or resetting the password revokes their sessions.
+- Orders record the logged-in seller (snapshot name); list, detail and receipt PDF show it.
+- Web: login page, session-aware app shell (user name, role, logout), forced password change screen, admin "Vendedores" page (list, create with temporary password, edit name/role, deactivate/reactivate, reset password), route guards.
+- Bootstrap: a CLI command to create the first admin inside the API container (password not echoed nor stored in shell history where avoidable).
+- Deployment: remove nginx basic auth and the `BASIC_AUTH_*` variables; README updates (create first admin, seed command with `cd /app/apps/api`, removed basic auth).
+
+Out of scope: email-based recovery, customer portal (V5), audit log of state changes, 2FA.
+
+## Constraints
+
+- Hexagonal / screaming architecture per feature (`apps/api/src/auth`, `apps/api/src/users`); zod schemas in `@pedidos/shared`.
+- Code in English, UI in Spanish.
+- Test-first where a runnable deterministic test exists.
+- Integration tests must not destroy unrelated data in the dev database (the owner tests locally).
+
+## Acceptance criteria
+
+- Without a session every protected API route answers 401 and the web redirects to the login page.
+- An admin can create a seller with a temporary password; the seller logs in, is forced to change it, then can create orders; the order, its detail, the list and the PDF show the seller's name.
+- A deactivated seller cannot log in and their open sessions stop working immediately.
+- Brute-force attempts on `/auth/login` are throttled; error messages never reveal whether the email exists.
+- Production stack works behind Traefik/nginx without basic auth, with secure cookies over HTTPS.
+
+## Delivery strategy
+
+`ask-on-risk`. Forecast ~2,000–2,500 authored changed lines across ~7 tasks. Chain strategy chosen by the owner: **feature-branch-chain** (nothing reaches `main` until login is complete, so `main` and production never run an API that requires sessions with a web that cannot log in).
+
+| PR                            | Branch                       | Base                      | Tasks         |
+| ----------------------------- | ---------------------------- | ------------------------- | ------------- |
+| tracker (draft, do not merge) | `feat/seller-auth`           | `main`                    | this document |
+| 1                             | `feat/seller-auth-01-api`    | `feat/seller-auth`        | A1–A4         |
+| 2                             | `feat/seller-auth-02-web`    | `feat/seller-auth-01-api` | A5–A6         |
+| 3                             | `feat/seller-auth-03-deploy` | `feat/seller-auth-02-web` | A7            |
+
+Child PRs merge in order into their parent; the tracker merges into `main` only after all three are reviewed and merged.
+
+## Tasks
+
+- [ ] A1 Schema + migration: `User`, `Session`, `Order.createdByUserId` + `sellerName` snapshot
+- [ ] A2 Auth core API: hashing, sessions, login/logout/me/change-password, `requireAuth` + must-change gate, CSRF check, login rate limit, protect existing routes
+- [ ] A3 Users admin API (list/create/update/deactivate/reset-password, admin-only) + `create-admin` CLI
+- [ ] A4 Orders record the seller (API + shared schemas; list/detail expose it)
+- [ ] A5 Web: login, session handling, forced password change, logout, route guards
+- [ ] A6 Web: "Vendedores" admin page + seller in order list/detail/receipt PDF
+- [ ] A7 Deploy: remove nginx basic auth and `BASIC_AUTH_*`, secure cookie config, README (first admin, seed `cd`, auth)
+
+## Progress / evidence
+
+| Task | Route | Commit | Checks | Review |
+| ---- | ----- | ------ | ------ | ------ |
+
+## Open assumptions
+
+- Session lifetime: 7 days, refreshed on use; the owner can ask for shorter.
+- Existing local/production orders (e.g. 3261) keep `createdByUserId = null` and show no seller.
+
+## Next step
+
+Ask the chain strategy, then A1–A4 (API) with a delegated writer.
