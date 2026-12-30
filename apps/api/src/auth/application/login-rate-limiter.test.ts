@@ -20,6 +20,17 @@ describe("LoginRateLimiter", () => {
     expect(() => limiter.beginAttempt("2.2.2.2", "other@b.co", at(1))).not.toThrow();
   });
 
+  it("unlocks an email from every IP on request, keeping the IP limits", () => {
+    const limiter = new LoginRateLimiter(limits);
+    fail(limiter, 3, "1.1.1.1", "a@b.co");
+    fail(limiter, 2, "1.1.1.1", "z@b.co");
+
+    limiter.unlockEmail("a@b.co");
+
+    expect(() => limiter.beginAttempt("2.2.2.2", "a@b.co", at(1))).not.toThrow();
+    expect(() => limiter.beginAttempt("1.1.1.1", "a@b.co", at(1))).toThrow(TooManyRequestsError);
+  });
+
   it("blocks an IP after too many failures, for any email", () => {
     const limiter = new LoginRateLimiter(limits);
     ["a", "b", "c", "d", "e"].forEach((name) => fail(limiter, 1, "1.1.1.1", `${name}@b.co`));

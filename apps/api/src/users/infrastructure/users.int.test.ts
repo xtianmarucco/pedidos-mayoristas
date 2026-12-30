@@ -10,6 +10,8 @@ import { UpdateUser } from "../application/manage-users.js";
 
 const databaseUrl = process.env["DATABASE_URL"];
 
+const noLockouts = { unlockEmail: () => undefined };
+
 /**
  * Users admin repository against PostgreSQL. Fixture users carry a per-run suffix in their email
  * and are deleted in `afterAll` (sessions cascade); other accounts are only read.
@@ -72,10 +74,12 @@ describe.skipIf(!databaseUrl)("users repository (database)", () => {
       },
     });
 
-    const updated = await new UpdateUser(users).execute(seller.id, { active: false });
+    const updated = await new UpdateUser(users, noLockouts).execute(seller.id, { active: false });
 
     expect(updated.active).toBe(false);
     expect(await prisma.session.count({ where: { userId: seller.id } })).toBe(0);
-    expect((await new UpdateUser(users).execute(seller.id, { active: true })).active).toBe(true);
+    expect(
+      (await new UpdateUser(users, noLockouts).execute(seller.id, { active: true })).active,
+    ).toBe(true);
   });
 });

@@ -66,6 +66,11 @@ export class LoginRateLimiter {
     this.failures.delete(emailKey(email));
   }
 
+  /** Admin unlock: forgets the email's failures (the IP limits stay). */
+  unlockEmail(email: string): void {
+    this.failures.delete(emailKey(email));
+  }
+
   private blockedFor(key: string, max: number, now: Date): number {
     const window = this.failures.get(key);
     if (!window || window.resetAt <= now.getTime()) return 0;

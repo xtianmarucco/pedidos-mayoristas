@@ -116,8 +116,8 @@ export function createApp(deps: AppDependencies, options: Partial<AppOptions> = 
     usersRouter({
       listUsers: new ListUsers(deps.users),
       createUser: new CreateUser(deps.users, deps.passwordHasher),
-      updateUser: new UpdateUser(deps.users),
-      resetUserPassword: new ResetUserPassword(deps.users, deps.passwordHasher),
+      updateUser: new UpdateUser(deps.users, loginLimiter),
+      resetUserPassword: new ResetUserPassword(deps.users, deps.passwordHasher, loginLimiter),
     }),
   );
   // Everything below needs a session once enforcement is switched on.

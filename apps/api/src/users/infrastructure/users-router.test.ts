@@ -37,6 +37,17 @@ async function cookieFor(app: App, email: string, password: string): Promise<str
 
 const asAdmin = (app: App) => cookieFor(app, "admin@example.com", "admin-password");
 
+/** Fails the seller's login until the throttle blocks it (5 failures per email). */
+async function lockOutSeller(app: App, password = "wrong-password"): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await request(app).post("/auth/login").send({ email: "ana@example.com", password });
+  }
+  const blocked = await request(app)
+    .post("/auth/login")
+    .send({ email: "ana@example.com", password: "seller-password" });
+  expect(blocked.status).toBe(429);
+}
+
 describe("users admin API access", () => {
   it("answers 401 without a session and 403 for a seller, whatever AUTH_REQUIRED says", async () => {
     const { app } = await setup();
@@ -148,6 +159,26 @@ describe("PATCH /users/:id", () => {
     ).toBe(200);
   });
 
+  it("unlocks a reactivated seller blocked by failed logins", async () => {
+    const { app, seller } = await setup();
+    const adminCookie = await asAdmin(app);
+    await request(app)
+      .patch(`/users/${seller.id}`)
+      .set("Cookie", adminCookie)
+      .send({ active: false });
+    await lockOutSeller(app, "seller-password");
+
+    await request(app)
+      .patch(`/users/${seller.id}`)
+      .set("Cookie", adminCookie)
+      .send({ active: true });
+
+    const login = await request(app)
+      .post("/auth/login")
+      .send({ email: "ana@example.com", password: "seller-password" });
+    expect(login.status).toBe(200);
+  });
+
   it("refuses to leave no active admin", async () => {
     const { app, admin } = await setup();
     const adminCookie = await asAdmin(app);
@@ -193,5 +224,20 @@ describe("POST /users/:id/reset-password", () => {
     expect(login.status).toBe(200);
     expect(login.headers["set-cookie"]).toBeDefined();
     expect(String(login.headers["set-cookie"])).toContain(`${SESSION_COOKIE_NAME}=`);
+  });
+
+  it("unlocks a seller blocked by failed logins", async () => {
+    const { app, seller } = await setup();
+    const adminCookie = await asAdmin(app);
+    await lockOutSeller(app);
+
+    const response = await request(app)
+      .post(`/users/${seller.id}/reset-password`)
+      .set("Cookie", adminCookie);
+
+    const login = await request(app)
+      .post("/auth/login")
+      .send({ email: "ana@example.com", password: response.body.temporaryPassword });
+    expect(login.status).toBe(200);
   });
 });

@@ -7,6 +7,12 @@ import { DuplicateEmailError, type UserAccount } from "../domain/user-account.js
 import { generateTemporaryPassword } from "./temporary-password.js";
 import type { UserAccountChanges, UserRepository } from "./user-repository.js";
 
+/** Login throttling counters an admin can clear (driven port, the login rate limiter). */
+export interface LoginLockouts {
+  /** Lets the email try logging in again at once. */
+  unlockEmail(email: string): void;
+}
+
 export interface UserWithTemporaryPassword {
   readonly user: UserAccount;
   /** In clear only in this result; the store keeps its hash. */
@@ -78,11 +84,13 @@ export interface UpdateUserInput {
 
 /**
  * Renames, changes the role of, deactivates or reactivates an account. A change that would leave
- * no active admin is rejected; deactivation logs the user out everywhere.
+ * no active admin is rejected; deactivation logs the user out everywhere and reactivation clears
+ * the email's login throttling.
  */
 export class UpdateUser {
   constructor(
     private readonly users: UserRepository,
+    private readonly lockouts: LoginLockouts,
     private readonly now: Clock = () => new Date(),
   ) {}
 
@@ -107,15 +115,20 @@ export class UpdateUser {
       return store.update(id, changes);
     });
     if (!updated.active) await this.users.revokeSessions(id);
+    if (input.active === true) this.lockouts.unlockEmail(updated.email);
     return updated;
   }
 }
 
-/** Gives the account a new temporary password and logs it out everywhere. */
+/**
+ * Gives the account a new temporary password, logs it out everywhere and clears the email's login
+ * throttling (the admin unlock path).
+ */
 export class ResetUserPassword {
   constructor(
     private readonly users: UserRepository,
     private readonly hasher: PasswordHasher,
+    private readonly lockouts: LoginLockouts,
   ) {}
 
   async execute(id: number): Promise<UserWithTemporaryPassword> {
@@ -126,6 +139,7 @@ export class ResetUserPassword {
       await this.hasher.hash(temporaryPassword),
     );
     await this.users.revokeSessions(id);
+    this.lockouts.unlockEmail(user.email);
     return { user, temporaryPassword };
   }
 }
