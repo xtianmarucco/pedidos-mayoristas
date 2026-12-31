@@ -310,6 +310,60 @@ describe("Clientes archive (admins)", () => {
     );
   });
 
+  it("explains a failed archive and lets the admin try again without reloading", async () => {
+    const fetchMock = stubAs(adminUser, [
+      {
+        method: "POST",
+        path: "/customers/7/archive",
+        status: 403,
+        body: { error: { code: "FORBIDDEN", message: "Forbidden" } },
+      },
+    ]);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderAt("/customers");
+    const row = await screen.findByRole("row", { name: /KIOSCO ONE/ });
+
+    fireEvent.click(within(row).getByRole("button", { name: "Archivar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No tenés permiso para realizar esta acción.",
+    );
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "Archivar" })).toBeEnabled(),
+    );
+    expect(requestedUrls(fetchMock)).toContain("/api/customers/7/archive");
+    expect(listRequests(fetchMock)).toHaveLength(1);
+  });
+
+  it("explains a failed restore and lets the admin try again without reloading", async () => {
+    const fetchMock = stubAs(
+      adminUser,
+      [
+        {
+          method: "POST",
+          path: "/customers/9/restore",
+          status: 404,
+          body: { error: { code: "NOT_FOUND", message: "Customer not found" } },
+        },
+      ],
+      listRoute([almacenViejo]),
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderAt("/customers");
+    const row = await screen.findByRole("row", { name: /ALMACEN VIEJO/ });
+
+    fireEvent.click(within(row).getByRole("button", { name: "Restaurar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se encontró el cliente. Puede que haya sido archivado.",
+    );
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "Restaurar" })).toBeEnabled(),
+    );
+    expect(requestedUrls(fetchMock)).toContain("/api/customers/9/restore");
+    expect(listRequests(fetchMock)).toHaveLength(1);
+  });
+
   it("does nothing when the archive is not confirmed", async () => {
     const fetchMock = stubAs(adminUser);
     vi.spyOn(window, "confirm").mockReturnValue(false);
