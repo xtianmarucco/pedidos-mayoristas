@@ -57,9 +57,9 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 
 ## Progress / evidence
 
-| Task | Route                                                                  | Commit               | Checks                                                                                                                                                                                                              | Review  |
-| ---- | ---------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| C1   | delegated (writer trigger: 2+ non-trivial files across shared and api) | `6d1bf94`, `f2d2f95` | RED observed (shared 9 failing, router 21 failing) then GREEN; `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 154 + 1 skipped), `test:int` ok (35, fixtures removed), `pnpm build` ok | pending |
+| Task | Route                                                                  | Commit               | Checks                                                                                                                                                                                                              | Review                                                                       |
+| ---- | ---------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| C1   | delegated (writer trigger: 2+ non-trivial files across shared and api) | `6d1bf94`, `f2d2f95` | RED observed (shared 9 failing, router 21 failing) then GREEN; `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 154 + 1 skipped), `test:int` ok (35, fixtures removed), `pnpm build` ok | medium, granted, approved and acknowledged (lineage review-e0a1cdfdf8a0706a) |
 
 ## C1 API notes
 
@@ -75,4 +75,9 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 
 ## Next step
 
-Native review of the C1 commits per RDD, then C2 on `feat/customers-crud-02-web`.
+C1 reviewed and approved. Owner decides on the C1 advisory findings, then PR 1 and C2 on `feat/customers-crud-02-web`.
+
+### Advisory review findings (non-blocking, C1)
+
+- Two concurrent archive requests can both see `archivedAt = null` and the second overwrites the first archive date (`apps/api/src/customers/application/manage-customers.ts:117-121`).
+- A seller PATCH checks visibility and updates in separate steps, so an archive in between still lets the edit apply to an archived customer (`apps/api/src/customers/application/manage-customers.ts:100-106`).
