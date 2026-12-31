@@ -53,13 +53,14 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 ## Tasks
 
 - [x] C1 API: shared schemas, list/detail/create/update, admin-only archive/restore, `GET /localities`, tests
-- [ ] C2 Web: "Clientes" page (list + search + pagination, create/edit form with locality picker, archive/restore for admins), nav entry, tests
+- [x] C2 Web: "Clientes" page (list + search + pagination, create/edit form with locality picker, archive/restore for admins), nav entry, tests
 
 ## Progress / evidence
 
-| Task | Route                                                                  | Commit               | Checks                                                                                                                                                                                                              | Review                                                                       |
-| ---- | ---------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| C1   | delegated (writer trigger: 2+ non-trivial files across shared and api) | `6d1bf94`, `f2d2f95` | RED observed (shared 9 failing, router 21 failing) then GREEN; `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 154 + 1 skipped), `test:int` ok (35, fixtures removed), `pnpm build` ok | medium, granted, approved and acknowledged (lineage review-e0a1cdfdf8a0706a) |
+| Task | Route                                                                                   | Commit               | Checks                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Review                                                                       |
+| ---- | --------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| C1   | delegated (writer trigger: 2+ non-trivial files across shared and api)                  | `6d1bf94`, `f2d2f95` | RED observed (shared 9 failing, router 21 failing) then GREEN; `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 154 + 1 skipped), `test:int` ok (35, fixtures removed), `pnpm build` ok                                                                                                                                                                                                                                              | medium, granted, approved and acknowledged (lineage review-e0a1cdfdf8a0706a) |
+| C2   | delegated (writer trigger: 2+ non-trivial files across web pages, components and tests) | `faf7613`            | RED observed (customers-admin 15 failing, then 1 for the last-page archive) then GREEN (16); `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 170 + 1 skipped), `pnpm build` ok; smoke through the Vite proxy with a throwaway admin and seller (create, unknown locality 400, edit, seller archive 403, admin archive, seller 404, order search hides it, admin archived list, restore), smoke customer, users and sessions deleted | pending                                                                      |
 
 ## C1 API notes
 
@@ -75,7 +76,13 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 
 ## Next step
 
-C1 reviewed and approved. Owner decides on the C1 advisory findings, then PR 1 and C2 on `feat/customers-crud-02-web`.
+C2 implemented on `feat/customers-crud-02-web` (`faf7613`); native review of the C2 work unit pending. Then the owner opens PR 2 against `main`. The C2 diff is about 1,150 authored lines (about 420 of them tests), above the 400-line advisory budget; it stays one work unit because the list, form and routes only make sense together.
+
+### C2 web notes
+
+- Routes `/customers`, `/customers/new` and `/customers/:id/edit`; "Clientes" nav entry for every signed-in user. Save and cancel go back to the list.
+- The list asks 20 per page and sends `status` only when an admin picks Archivados or Todos; sellers never send it.
+- `TextField` gained an optional `error` (and a `Field` wrapper for selects and textareas) linked through `aria-describedby`.
 
 ### Advisory review findings (non-blocking, C1)
 
