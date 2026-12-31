@@ -57,12 +57,6 @@ export interface AppDependencies {
 }
 
 export interface AppOptions {
-  /**
-   * When true every route except `/health` and `/auth/login` needs a session. When false the
-   * pre-existing routes stay open, but a valid session is still attached to the request. Session
-   * routes (`/auth/me`, `/auth/logout`, `/auth/change-password`) always need one.
-   */
-  readonly authRequired: boolean;
   /** `Secure` session cookie (production, served over HTTPS). */
   readonly secureCookies: boolean;
   /** Reverse proxies trusted for `X-Forwarded-For` (Express `trust proxy` hop count). */
@@ -71,7 +65,6 @@ export interface AppOptions {
 }
 
 export const DEFAULT_APP_OPTIONS: AppOptions = {
-  authRequired: false,
   secureCookies: false,
   trustProxy: DEFAULT_TRUST_PROXY_HOPS,
   loginRateLimits: DEFAULT_LOGIN_RATE_LIMITS,
@@ -82,7 +75,7 @@ export const DEFAULT_APP_OPTIONS: AppOptions = {
  * with in-memory ports.
  */
 export function createApp(deps: AppDependencies, options: Partial<AppOptions> = {}): Express {
-  const { authRequired, secureCookies, trustProxy, loginRateLimits } = {
+  const { secureCookies, trustProxy, loginRateLimits } = {
     ...DEFAULT_APP_OPTIONS,
     ...options,
   };
@@ -120,8 +113,8 @@ export function createApp(deps: AppDependencies, options: Partial<AppOptions> = 
       resetUserPassword: new ResetUserPassword(deps.users, deps.passwordHasher, loginLimiter),
     }),
   );
-  // Everything below needs a session once enforcement is switched on.
-  if (authRequired) app.use(requireSession);
+  // Every route except `/health` and `/auth/login` needs a session; there is no switch to open them.
+  app.use(requireSession);
 
   app.use("/business-profile", businessProfileRouter(new GetBusinessProfile(deps.businessProfile)));
   app.use("/customers", customersRouter(new SearchCustomers(deps.customers)));

@@ -31,6 +31,16 @@ pnpm --filter @pedidos/api dev    # http://localhost:3000/health
 pnpm --filter @pedidos/web dev    # http://localhost:5173
 ```
 
+Every API route except `/health` and `/auth/login` requires a session, so create a local admin
+before logging in. From `apps/api`, with `DATABASE_URL` set in the shell:
+
+```bash
+pnpm exec tsx --conditions=source src/users/cli/create-admin.ts
+```
+
+(`pnpm create-admin:dev` from `apps/api` runs the same command with `apps/api/.env` loaded.) It asks for email, name and password (at least 10 characters, not echoed). Sellers are then
+managed from the "Vendedores" page of the web app.
+
 ## Scripts
 
 | Command            | What it does                                                   |
@@ -211,6 +221,10 @@ plus `/api/*` proxied to the API with the prefix stripped). Only `web` gets a do
 published on host ports. Never push these images to a registry: the seed data holds customer
 details.
 
+Access is the app's own login: every API route except `/health` and `/auth/login` requires a
+session (an `httpOnly`, `SameSite=Lax` cookie, `Secure` because the API runs with
+`NODE_ENV=production`). There is no site-wide password in nginx.
+
 1. **Prerequisites.** A Dokploy server with this GitHub repository connected through Dokploy's
    GitHub integration (the repository stays private) and a DNS record for the chosen domain
    pointing at the server.
@@ -219,19 +233,31 @@ details.
    `./docker-compose.prod.yml`.
 3. **Environment.** In the _Environment_ tab paste the variables of `.env.prod.example` with real
    values. Use a long random `POSTGRES_PASSWORD` made of letters and digits only (it is embedded
-   in the database URL). Set `BASIC_AUTH_USER` and a long random `BASIC_AUTH_PASSWORD`: the API has
-   no authentication of its own and serves customer personal data, so nginx asks for this
-   username and password on the whole site (app and `/api`); `web` refuses to start without them.
-   Dokploy writes the variables to the `.env` the compose file reads.
+   in the database URL). Required: `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`. Optional:
+   `TRUST_PROXY`, the reverse proxies in front of the API trusted for `X-Forwarded-For` (default
+   `2`: Traefik → nginx → API; the login rate limit keys on the client IP it yields). Dokploy
+   writes the variables to the `.env` the compose file reads.
 4. **Domain.** _Domains → Add domain_: service `web`, container port `8080`, path `/`, your host,
    HTTPS on (Let's Encrypt). Dokploy adds the Traefik labels and attaches `web` to
    `dokploy-network`; the compose file does not declare that network itself.
 5. **Deploy.** Press _Deploy_ and wait until `db`, `api` and `web` are healthy. The `api` logs show
    `All migrations have been successfully applied.` (or `No pending migrations to apply.`).
-6. **First seed (once).** Open a terminal on the running `api` container from Dokploy (its
+6. **First admin (once).** Open a terminal on the running `api` container from Dokploy (its
    container terminal, shell `sh`) and run:
 
    ```sh
+   cd /app/apps/api
+   npm run create-admin
+   ```
+
+   It asks for email, name and password (at least 10 characters, not echoed). Log in with that
+   account; sellers are then created and managed from the "Vendedores" page (an admin sets a
+   temporary password and the seller must change it on first login).
+
+7. **First seed (once).** In the same `api` container terminal run (from `/app/apps/api`):
+
+   ```sh
+   cd /app/apps/api
    prisma db seed
    ```
 
@@ -241,16 +267,23 @@ details.
    the application's code directory, where `<app-name>` is the compose project name Dokploy shows
    for the application.
 
-7. **Verify.** The browser asks for the basic auth username and password; then
-   `https://<domain>/api/health` returns `{"status":"ok"}` and the app opens at
-   `https://<domain>/`. Without credentials both answer `401`.
-8. **Updates.** Merge to `main` and press _Deploy_ (or enable auto deploy). Images are rebuilt and
+8. **Verify.** `https://<domain>/api/health` returns `{"status":"ok"}`, `https://<domain>/` opens
+   the login page, and any other API route without a session (for example
+   `https://<domain>/api/orders`) answers `401`.
+9. **Updates.** Merge to `main` and press _Deploy_ (or enable auto deploy). Images are rebuilt and
    pending migrations run automatically when `api` starts; data stays in the `pgdata` volume.
-9. **Backups.** All data lives in the `pgdata` named volume. Dokploy's _Volume Backups_ can copy it
-   to an S3 destination on a schedule (enable "Stop service during backup" for a consistent copy).
-   For logical backups, run `pg_dump` from the `db` container terminal, for example
-   `pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > /tmp/pedidos.dump`, and copy the file off
-   the server.
+10. **Backups.** All data lives in the `pgdata` named volume. Dokploy's _Volume Backups_ can copy
+    it to an S3 destination on a schedule (enable "Stop service during backup" for a consistent
+    copy). For logical backups, run `pg_dump` from the `db` container terminal, for example
+    `pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > /tmp/pedidos.dump`, and copy the file
+    off the server.
+
+**Migrating from basic auth.** Deployments made before the login existed protected the whole
+site with nginx basic auth. When deploying this version, keep `BASIC_AUTH_USER` and
+`BASIC_AUTH_PASSWORD` in the application's _Environment_ tab for now: this version ignores them,
+but the previous `docker-compose.prod.yml` requires them, so a rollback would fail to start without
+them. Deploy, create the first admin (step 6) right away (until then nobody can log in), and verify
+(step 8). Only once the release is confirmed, remove both variables from Dokploy.
 
 > **Warning:** the seed is idempotent but not neutral: re-running it makes the December 2026 price
 > list the only active one again (follow-up F8). Run it only for the first load unless that is what
@@ -265,7 +298,8 @@ docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.overrid
   --env-file smoke.env up -d --build --wait
 docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
   --env-file smoke.env exec api prisma db seed
-curl -u "$BASIC_AUTH_USER:$BASIC_AUTH_PASSWORD" http://127.0.0.1:8088/api/health
+curl http://127.0.0.1:8088/api/health        # {"status":"ok"}
+curl -i http://127.0.0.1:8088/api/orders     # 401 without a session
 docker compose -p pedidos-prod-smoke -f docker-compose.prod.yml -f smoke.override.yml \
   --env-file smoke.env --profile seed down -v --rmi local
 ```

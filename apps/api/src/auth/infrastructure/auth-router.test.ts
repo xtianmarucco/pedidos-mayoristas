@@ -179,24 +179,42 @@ describe("forced password change", () => {
   });
 });
 
-describe("AUTH_REQUIRED", () => {
-  it("is off by default: existing routes work without a session", async () => {
+describe("session enforcement", () => {
+  it("lets /health and /auth/login through without a session", async () => {
     const { app } = await setup();
 
-    expect((await request(app).get("/payment-methods")).status).toBe(200);
+    expect((await request(app).get("/health")).status).toBe(200);
+    expect((await login(app)).status).toBe(200);
   });
 
-  it("when on, every route but /health and /auth/login needs a session", async () => {
-    const { app } = await setup({ authRequired: true });
+  it.each([
+    ["GET", "/orders"],
+    ["GET", "/orders/1"],
+    ["POST", "/orders"],
+    ["GET", "/customers"],
+    ["GET", "/products"],
+    ["GET", "/payment-methods"],
+    ["GET", "/business-profile"],
+    ["GET", "/users"],
+    ["GET", "/auth/me"],
+    ["GET", "/nope"],
+  ] as const)("answers 401 to %s %s without a session", async (method, path) => {
+    const { app } = await setup();
 
-    expect((await request(app).get("/health")).status).toBe(200);
-    const anonymous = await request(app).get("/payment-methods");
-    expect(anonymous.status).toBe(401);
-    expect(anonymous.body.error.code).toBe("UNAUTHENTICATED");
-    expect((await request(app).get("/nope")).status).toBe(401);
+    const response =
+      method === "GET" ? await request(app).get(path) : await request(app).post(path).send({});
 
+    expect(response.status).toBe(401);
+    expect(response.body.error.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("serves the pre-existing routes with a session", async () => {
+    const { app } = await setup();
     const cookie = await sessionCookie(app);
-    expect((await request(app).get("/payment-methods").set("Cookie", cookie)).status).toBe(200);
+
+    for (const path of ["/orders", "/customers", "/payment-methods", "/business-profile"]) {
+      expect((await request(app).get(path).set("Cookie", cookie)).status).toBe(200);
+    }
   });
 });
 
@@ -239,6 +257,7 @@ describe("cross-site request protection", () => {
       .send({ email: "ana@example.com", password: PASSWORD });
     const crossSiteRead = await request(app)
       .get("/payment-methods")
+      .set("Cookie", await sessionCookie(app))
       .set("Sec-Fetch-Site", "cross-site");
 
     expect(sameOrigin.status).toBe(200);

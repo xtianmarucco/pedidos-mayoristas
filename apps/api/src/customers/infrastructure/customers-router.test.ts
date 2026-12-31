@@ -6,6 +6,7 @@ import {
   createTestDependencies,
   InMemoryCustomerRepository,
 } from "../../test-support/in-memory.js";
+import { signedIn } from "../../test-support/session.js";
 import type { Customer } from "../domain/customer.js";
 
 const resistencia = { id: 1, name: "Resistencia", postalCode: "3503" };
@@ -24,14 +25,15 @@ const almacen: Customer = {
   locality: null,
 };
 
-function setup() {
+async function setup() {
   const customers = new InMemoryCustomerRepository([kiosco, almacen]);
-  return { customers, app: createApp(createTestDependencies({ customers })) };
+  const deps = createTestDependencies({ customers });
+  return { customers, app: await signedIn(createApp(deps), deps.auth) };
 }
 
 describe("GET /customers", () => {
   it("lists customers with their locality", async () => {
-    const { app, customers } = setup();
+    const { app, customers } = await setup();
 
     const response = await request(app).get("/customers");
 
@@ -41,7 +43,7 @@ describe("GET /customers", () => {
   });
 
   it("passes the trimmed search text to the repository", async () => {
-    const { app, customers } = setup();
+    const { app, customers } = await setup();
 
     const response = await request(app).get("/customers").query({ q: "  kiosco " });
 
@@ -51,7 +53,7 @@ describe("GET /customers", () => {
   });
 
   it("treats a blank search as no filter", async () => {
-    const { app, customers } = setup();
+    const { app, customers } = await setup();
 
     await request(app).get("/customers").query({ q: "   " });
 
@@ -59,7 +61,7 @@ describe("GET /customers", () => {
   });
 
   it("answers 400 with validation details for a repeated q parameter", async () => {
-    const { app } = setup();
+    const { app } = await setup();
 
     const response = await request(app).get("/customers?q=a&q=b");
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RequestListener } from "node:http";
 
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { Argon2PasswordHasher } from "../../auth/infrastructure/argon2-password-
 import { createPrismaDependencies } from "../../composition.js";
 import { createPrismaClient } from "../../db/client.js";
 import type { PrismaClient } from "../../generated/prisma/client.js";
+import { logIn, withSessionCookie } from "../../test-support/session.js";
 
 const databaseUrl = process.env["DATABASE_URL"];
 
@@ -39,10 +41,12 @@ const RECEIPT_3260_ITEMS: ReadonlyArray<readonly [code: string, quantity: number
  */
 describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   let prisma: PrismaClient;
-  let app: ReturnType<typeof createApp>;
+  /** The app with the fixture seller signed in on every request. */
+  let app: RequestListener;
+  let sellerId: number;
   let initialNextOrderNumber: number | undefined;
   const createdOrderIds = new Set<number>();
-  /** Fixture seller, deleted after its orders (orders restrict deleting their seller). */
+  /** Fixture seller (every route needs a session), deleted after its orders (orders restrict deleting their seller). */
   const sellerEmail = `seller-${randomUUID()}@test.invalid`;
 
   let customerId: number;
@@ -51,7 +55,22 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
 
   beforeAll(async () => {
     prisma = createPrismaClient(databaseUrl ?? "");
-    app = createApp(createPrismaDependencies(prisma));
+    sellerId = (
+      await prisma.user.create({
+        data: {
+          email: sellerEmail,
+          name: "Ana Pérez",
+          role: "SELLER",
+          mustChangePassword: false,
+          passwordHash: await new Argon2PasswordHasher().hash("seller-password"),
+        },
+      })
+    ).id;
+    const unauthenticated = createApp(createPrismaDependencies(prisma));
+    app = withSessionCookie(
+      unauthenticated,
+      await logIn(unauthenticated, sellerEmail, "seller-password"),
+    );
     initialNextOrderNumber = (
       await prisma.businessProfile.findUniqueOrThrow({
         where: { id: 1 },
@@ -277,30 +296,15 @@ describe.skipIf(!databaseUrl)("orders (seeded database)", () => {
   });
 
   it("records the logged-in seller on the order", async () => {
-    const seller = await prisma.user.create({
-      data: {
-        email: sellerEmail,
-        name: "Ana Pérez",
-        role: "SELLER",
-        mustChangePassword: false,
-        passwordHash: await new Argon2PasswordHasher().hash("seller-password"),
-      },
-    });
-    const login = await request(app)
-      .post("/auth/login")
-      .send({ email: sellerEmail, password: "seller-password" });
-    const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
-
     const response = await request(app)
       .post("/orders")
-      .set("Cookie", cookie)
       .set("Idempotency-Key", randomUUID())
       .send({ customerId, paymentMethodId: currentAccountId, items: items.slice(0, 1) });
     if (response.status === 201) createdOrderIds.add(response.body.id as number);
 
     expect(response.status).toBe(201);
-    expect(response.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
+    expect(response.body).toMatchObject({ createdByUserId: sellerId, sellerName: "Ana Pérez" });
     const detail = await request(app).get(`/orders/${response.body.id}`);
-    expect(detail.body).toMatchObject({ createdByUserId: seller.id, sellerName: "Ana Pérez" });
+    expect(detail.body).toMatchObject({ createdByUserId: sellerId, sellerName: "Ana Pérez" });
   });
 });

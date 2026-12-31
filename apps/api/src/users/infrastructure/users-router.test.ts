@@ -49,7 +49,7 @@ async function lockOutSeller(app: App, password = "wrong-password"): Promise<voi
 }
 
 describe("users admin API access", () => {
-  it("answers 401 without a session and 403 for a seller, whatever AUTH_REQUIRED says", async () => {
+  it("answers 401 without a session and 403 for a seller", async () => {
     const { app } = await setup();
     const sellerCookie = await cookieFor(app, "ana@example.com", "seller-password");
 

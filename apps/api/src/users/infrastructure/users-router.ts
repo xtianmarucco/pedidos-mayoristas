@@ -26,7 +26,7 @@ export interface UserUseCases {
   readonly resetUserPassword: ResetUserPassword;
 }
 
-/** Account administration; admins only, regardless of `AUTH_REQUIRED`. */
+/** Account administration; admins only. */
 export function usersRouter({
   listUsers,
   createUser,

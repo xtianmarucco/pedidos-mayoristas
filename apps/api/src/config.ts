@@ -16,18 +16,6 @@ export function parsePort(value: string | undefined): number {
   return port;
 }
 
-/**
- * `AUTH_REQUIRED`: when true every route except `/health` and `/auth/login` needs a session.
- * Off by default so the API can ship before the web has a login page; anything other than
- * true/false (any case) is rejected instead of guessed.
- */
-export function parseAuthRequired(value: string | undefined): boolean {
-  const normalized = value?.trim().toLowerCase();
-  if (!normalized || normalized === "false") return false;
-  if (normalized === "true") return true;
-  throw new Error(`Invalid AUTH_REQUIRED "${value}": expected true or false`);
-}
-
 /** Production chain: Traefik -> nginx (web) -> API. */
 export const DEFAULT_TRUST_PROXY_HOPS = 2;
 
