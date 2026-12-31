@@ -161,6 +161,66 @@ describe("Clientes list", () => {
     expect(listRequests(fetchMock).every((params) => params.get("limit") === "20")).toBe(true);
   });
 
+  it("moves to the last valid page when the list shrank below the current page", async () => {
+    // Another session archives customers while this one pages: 45 become 40.
+    let total = 45;
+    const fetchMock = stubAs(sellerUser, [], {
+      path: /^\/customers\?/,
+      respond: ({ url }) => {
+        const params = new URL(url, "http://localhost").searchParams;
+        const offset = Number(params.get("offset"));
+        if (offset === 40) total = 40;
+        return {
+          customers: offset >= total ? [] : [kioscoOne],
+          total,
+          limit: Number(params.get("limit")),
+          offset,
+        };
+      },
+    });
+    renderAt("/customers");
+    await screen.findByText("1–20 de 45");
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+    await screen.findByText("21–40 de 45");
+
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    expect(await screen.findByText("21–40 de 40")).toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /KIOSCO ONE/ })).toBeInTheDocument();
+    expect(screen.queryByText(/^41–/)).not.toBeInTheDocument();
+    expect(listRequests(fetchMock).map((params) => params.get("offset"))).toEqual([
+      "0",
+      "20",
+      "40",
+      "20",
+    ]);
+  });
+
+  it("shows the empty state without a range when the list emptied under the user", async () => {
+    let total = 21;
+    stubAs(sellerUser, [], {
+      path: /^\/customers\?/,
+      respond: ({ url }) => {
+        const params = new URL(url, "http://localhost").searchParams;
+        const offset = Number(params.get("offset"));
+        if (offset === 20) total = 0;
+        return {
+          customers: offset >= total ? [] : [kioscoOne],
+          total,
+          limit: Number(params.get("limit")),
+          offset,
+        };
+      },
+    });
+    renderAt("/customers");
+    await screen.findByText("1–20 de 21");
+
+    fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+
+    expect(await screen.findByText("No hay clientes para mostrar.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Paginación" })).not.toBeInTheDocument();
+  });
+
   it("never offers archive controls or archived customers to sellers", async () => {
     const fetchMock = stubAs(sellerUser);
     renderAt("/customers");

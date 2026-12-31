@@ -46,6 +46,13 @@ export function CustomersPage() {
     listCustomerPage(pageQuery, signal),
   );
 
+  // The list can shrink under the user (another session archives customers): a page past the
+  // end moves to the last page that still has customers. Adjusting state while rendering (not in
+  // an effect) re-renders before paint; the offset strictly decreases, so it settles.
+  const lastValidOffset =
+    query.status === "success" ? pastEndCorrection(query.data.total, query.data.offset) : null;
+  if (lastValidOffset !== null && lastValidOffset !== offset) setOffset(lastValidOffset);
+
   function changeSearch(value: string) {
     setSearch(value);
     setOffset(0);
@@ -114,7 +121,9 @@ export function CustomersPage() {
       </Card>
       {actionError ? <Alert>{actionError}</Alert> : null}
       <Card>
-        {query.status === "loading" ? <Loading label="Cargando clientes…" /> : null}
+        {query.status === "loading" || lastValidOffset !== null ? (
+          <Loading label="Cargando clientes…" />
+        ) : null}
         {query.status === "error" ? (
           <Alert
             action={
@@ -126,7 +135,7 @@ export function CustomersPage() {
             {describeCustomerError(query.error)}
           </Alert>
         ) : null}
-        {query.status === "success" ? (
+        {query.status === "success" && lastValidOffset === null ? (
           <div className="space-y-3">
             <CustomerTable
               customers={query.data.customers}
@@ -146,6 +155,15 @@ export function CustomersPage() {
   );
 }
 
+/**
+ * Offset of the last page with customers when `offset` points past a non-empty list's end;
+ * `null` when the page is valid (an empty list shows its empty state at offset 0).
+ */
+function pastEndCorrection(total: number, offset: number): number | null {
+  if (total === 0 || offset < total) return null;
+  return Math.floor((total - 1) / CUSTOMERS_PAGE_SIZE) * CUSTOMERS_PAGE_SIZE;
+}
+
 interface PaginationProps {
   readonly total: number;
   readonly limit: number;
@@ -154,7 +172,8 @@ interface PaginationProps {
 }
 
 function Pagination({ total, limit, offset, onOffsetChange }: PaginationProps) {
-  if (total === 0) return null;
+  // Never show an inverted range such as "41–40 de 40".
+  if (total === 0 || offset >= total) return null;
   const last = Math.min(offset + limit, total);
   return (
     <nav aria-label="Paginación" className="flex items-center justify-between gap-2 text-sm">
