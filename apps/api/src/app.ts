@@ -23,8 +23,18 @@ import { businessProfileRouter } from "./business-profile/infrastructure/busines
 import { errorHandler, notFoundHandler } from "./common/http/error-handler.js";
 import { DEFAULT_TRUST_PROXY_HOPS } from "./config.js";
 import type { CustomerRepository } from "./customers/application/customer-repository.js";
-import { SearchCustomers } from "./customers/application/search-customers.js";
+import {
+  ArchiveCustomer,
+  CreateCustomer,
+  GetCustomer,
+  ListCustomers,
+  RestoreCustomer,
+  UpdateCustomer,
+} from "./customers/application/manage-customers.js";
 import { customersRouter } from "./customers/infrastructure/customers-router.js";
+import { ListLocalities } from "./localities/application/list-localities.js";
+import type { LocalityRepository } from "./localities/application/locality-repository.js";
+import { localitiesRouter } from "./localities/infrastructure/localities-router.js";
 import { CreateOrder } from "./orders/application/create-order.js";
 import type { OrderRepository } from "./orders/application/order-repository.js";
 import { GetOrder, ListOrders } from "./orders/application/read-orders.js";
@@ -48,6 +58,7 @@ import { productsRouter } from "./products/infrastructure/products-router.js";
 export interface AppDependencies {
   readonly businessProfile: BusinessProfileRepository;
   readonly customers: CustomerRepository;
+  readonly localities: LocalityRepository;
   readonly products: ProductCatalogRepository;
   readonly paymentMethods: PaymentMethodRepository;
   readonly orders: OrderRepository;
@@ -117,7 +128,18 @@ export function createApp(deps: AppDependencies, options: Partial<AppOptions> = 
   app.use(requireSession);
 
   app.use("/business-profile", businessProfileRouter(new GetBusinessProfile(deps.businessProfile)));
-  app.use("/customers", customersRouter(new SearchCustomers(deps.customers)));
+  app.use(
+    "/customers",
+    customersRouter({
+      listCustomers: new ListCustomers(deps.customers),
+      getCustomer: new GetCustomer(deps.customers),
+      createCustomer: new CreateCustomer(deps.customers, deps.localities),
+      updateCustomer: new UpdateCustomer(deps.customers, deps.localities),
+      archiveCustomer: new ArchiveCustomer(deps.customers),
+      restoreCustomer: new RestoreCustomer(deps.customers),
+    }),
+  );
+  app.use("/localities", localitiesRouter(new ListLocalities(deps.localities)));
   app.use("/products", productsRouter(new ListProducts(deps.products)));
   app.use("/payment-methods", paymentMethodsRouter(new ListPaymentMethods(deps.paymentMethods)));
   app.use(

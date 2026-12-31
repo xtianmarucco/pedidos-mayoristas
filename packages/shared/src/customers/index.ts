@@ -1,7 +1,28 @@
 export {
+  createCustomerRequestSchema,
+  customerDetailSchema,
   customerListResponseSchema,
+  customerPageResponseSchema,
   customerSchema,
+  customerStatusFilterSchema,
+  DEFAULT_CUSTOMERS_PAGE_SIZE,
+  listCustomersQuerySchema,
+  localityListResponseSchema,
   localitySchema,
+  MAX_CUSTOMERS_PAGE_SIZE,
   searchCustomersQuerySchema,
+  updateCustomerRequestSchema,
 } from "./schemas.js";
-export type { CustomerListResponse, CustomerResponse, SearchCustomersQuery } from "./schemas.js";
+export type {
+  CreateCustomerRequest,
+  CustomerDetailResponse,
+  CustomerListResponse,
+  CustomerPageResponse,
+  CustomerResponse,
+  CustomerStatusFilter,
+  ListCustomersQuery,
+  LocalityListResponse,
+  LocalityResponse,
+  SearchCustomersQuery,
+  UpdateCustomerRequest,
+} from "./schemas.js";

@@ -21,10 +21,13 @@ import { DuplicateEmailError, type UserAccount } from "../users/domain/user-acco
 import type { BusinessProfileRepository } from "../business-profile/application/business-profile-repository.js";
 import type { BusinessProfile } from "../business-profile/domain/business-profile.js";
 import type {
+  CustomerPage,
   CustomerRepository,
   CustomerSearch,
 } from "../customers/application/customer-repository.js";
-import type { Customer } from "../customers/domain/customer.js";
+import type { Customer, CustomerChanges, CustomerFields } from "../customers/domain/customer.js";
+import type { LocalityRepository } from "../localities/application/locality-repository.js";
+import type { Locality } from "../localities/domain/locality.js";
 import type { PaymentMethodRepository } from "../payment-methods/application/payment-method-repository.js";
 import type { PaymentMethod } from "../payment-methods/domain/payment-method.js";
 import type { ProductCatalogRepository } from "../products/application/product-catalog-repository.js";
@@ -59,22 +62,89 @@ export class InMemoryBusinessProfileRepository implements BusinessProfileReposit
   }
 }
 
+export class InMemoryLocalityRepository implements LocalityRepository {
+  constructor(readonly localities: Locality[] = []) {}
+
+  async list(): Promise<Locality[]> {
+    return [...this.localities].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async exists(id: number): Promise<boolean> {
+    return this.localities.some((locality) => locality.id === id);
+  }
+
+  find(id: number | null): Locality | null {
+    return this.localities.find((locality) => locality.id === id) ?? null;
+  }
+}
+
+/**
+ * Customers over a plain array. Keeps the given order (tests list them by name); new customers
+ * get the next id and resolve their locality from `localities`.
+ */
 export class InMemoryCustomerRepository implements CustomerRepository {
   readonly searches: CustomerSearch[] = [];
 
-  constructor(private readonly customers: Customer[] = []) {}
+  constructor(
+    public customers: Customer[] = [],
+    private localities = new InMemoryLocalityRepository(),
+  ) {}
 
-  async search(criteria: CustomerSearch): Promise<Customer[]> {
+  /** Shares the locality list with the app's locality repository. */
+  useLocalities(localities: InMemoryLocalityRepository): void {
+    this.localities = localities;
+  }
+
+  async search(criteria: CustomerSearch): Promise<CustomerPage> {
     this.searches.push(criteria);
     const text = criteria.text?.toLowerCase();
-    return this.customers
-      .filter(
-        (customer) =>
-          !text ||
+    const matching = this.customers.filter(
+      (customer) =>
+        (criteria.status === "all" ||
+          (criteria.status === "archived") === (customer.archivedAt !== null)) &&
+        (!text ||
           customer.name.toLowerCase().includes(text) ||
-          (customer.address ?? "").toLowerCase().includes(text),
-      )
-      .slice(0, criteria.limit);
+          (customer.address ?? "").toLowerCase().includes(text)),
+    );
+    return {
+      customers: matching.slice(criteria.offset, criteria.offset + criteria.limit),
+      total: matching.length,
+    };
+  }
+
+  async findById(id: number): Promise<Customer | null> {
+    return this.customers.find((customer) => customer.id === id) ?? null;
+  }
+
+  async create({ localityId, ...fields }: CustomerFields): Promise<Customer> {
+    const customer: Customer = {
+      id: Math.max(0, ...this.customers.map(({ id }) => id)) + 1,
+      ...fields,
+      locality: this.localities.find(localityId),
+      archivedAt: null,
+    };
+    this.customers = [...this.customers, customer];
+    return customer;
+  }
+
+  async update(id: number, { localityId, ...changes }: CustomerChanges): Promise<Customer> {
+    return this.replace(id, (customer) => ({
+      ...customer,
+      ...changes,
+      ...(localityId !== undefined && { locality: this.localities.find(localityId) }),
+    }));
+  }
+
+  async setArchivedAt(id: number, archivedAt: Date | null): Promise<Customer> {
+    return this.replace(id, (customer) => ({ ...customer, archivedAt }));
+  }
+
+  private replace(id: number, change: (customer: Customer) => Customer): Customer {
+    const current = this.customers.find((customer) => customer.id === id);
+    if (!current) throw new Error(`Unknown customer ${id}`);
+    const updated = change(current);
+    this.customers = this.customers.map((customer) => (customer.id === id ? updated : customer));
+    return updated;
   }
 }
 
@@ -470,9 +540,18 @@ export function createTestDependencies(
   overrides: Partial<TestDependencies> = {},
 ): TestDependencies {
   const userStore = new InMemoryUserStore();
+  const localities = overrides.localities ?? new InMemoryLocalityRepository();
+  const customers = overrides.customers ?? new InMemoryCustomerRepository();
+  if (
+    customers instanceof InMemoryCustomerRepository &&
+    localities instanceof InMemoryLocalityRepository
+  ) {
+    customers.useLocalities(localities);
+  }
   return {
     businessProfile: new InMemoryBusinessProfileRepository(),
-    customers: new InMemoryCustomerRepository(),
+    customers,
+    localities,
     products: new InMemoryProductCatalogRepository(),
     paymentMethods: new InMemoryPaymentMethodRepository(),
     orders: new InMemoryOrderRepository(),

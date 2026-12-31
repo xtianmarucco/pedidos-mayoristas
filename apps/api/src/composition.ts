@@ -4,6 +4,7 @@ import { PrismaAuthRepository } from "./auth/infrastructure/prisma-auth-reposito
 import { PrismaBusinessProfileRepository } from "./business-profile/infrastructure/prisma-business-profile-repository.js";
 import { PrismaCustomerRepository } from "./customers/infrastructure/prisma-customer-repository.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { PrismaLocalityRepository } from "./localities/infrastructure/prisma-locality-repository.js";
 import { PrismaOrderRepository } from "./orders/infrastructure/prisma-order-repository.js";
 import { PrismaPaymentMethodRepository } from "./payment-methods/infrastructure/prisma-payment-method-repository.js";
 import { PrismaUserRepository } from "./users/infrastructure/prisma-user-repository.js";
@@ -14,6 +15,7 @@ export function createPrismaDependencies(prisma: PrismaClient): AppDependencies 
   return {
     businessProfile: new PrismaBusinessProfileRepository(prisma),
     customers: new PrismaCustomerRepository(prisma),
+    localities: new PrismaLocalityRepository(prisma),
     products: new PrismaProductCatalogRepository(prisma),
     paymentMethods: new PrismaPaymentMethodRepository(prisma),
     orders: new PrismaOrderRepository(prisma),
