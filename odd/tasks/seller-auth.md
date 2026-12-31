@@ -104,11 +104,11 @@ When a PR merges, the next one is rebased onto `main` and retargeted to `main`. 
 
 ## Next step
 
-PR 1 (A1–A4b) and PR 2 (A5–A6b) merged. A7 committed on `feat/seller-auth-03-deploy` (bbdd261, 2778bb0): reviewed and approved, then PR 3 to `main`. After deploying it: remove `BASIC_AUTH_*` in Dokploy and create the first admin.
+PR 1 (A1–A4b) and PR 2 (A5–A6b) merged. A7 committed on `feat/seller-auth-03-deploy` (bbdd261, 2778bb0): reviewed and approved, then PR 3 to `main`. After deploying it: create the first admin, verify, then remove `BASIC_AUTH_*` in Dokploy.
 
 ### Advisory review findings (non-blocking, A7)
 
-- Rollback: the README tells operators to delete `BASIC_AUTH_*` before deploying, but reverting to the previous `docker-compose.prod.yml` requires them again (`${VAR:?}`), so a rollback would fail until they are restored (`README.md:281-284`). Keep the values until the release is confirmed.
+- Rollback: the README tells operators to delete `BASIC_AUTH_*` before deploying, but reverting to the previous `docker-compose.prod.yml` requires them again (`${VAR:?}`), so a rollback would fail until they are restored (`README.md:281-284`). Fixed: the README now keeps the values until the release is confirmed.
 - Suggestions only: orders-router tests assert `createdByUserId: 1` instead of the signed-in user id.
 
 ### Advisory review findings (non-blocking, A6b)

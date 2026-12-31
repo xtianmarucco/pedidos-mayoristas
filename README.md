@@ -279,9 +279,11 @@ session (an `httpOnly`, `SameSite=Lax` cookie, `Secure` because the API runs wit
     off the server.
 
 **Migrating from basic auth.** Deployments made before the login existed protected the whole
-site with nginx basic auth. When deploying this version: remove `BASIC_AUTH_USER` and
-`BASIC_AUTH_PASSWORD` from the application's _Environment_ tab in Dokploy (they are no longer
-read), deploy, then create the first admin (step 6) right away: until then nobody can log in.
+site with nginx basic auth. When deploying this version, keep `BASIC_AUTH_USER` and
+`BASIC_AUTH_PASSWORD` in the application's _Environment_ tab for now: this version ignores them,
+but the previous `docker-compose.prod.yml` requires them, so a rollback would fail to start without
+them. Deploy, create the first admin (step 6) right away (until then nobody can log in), and verify
+(step 8). Only once the release is confirmed, remove both variables from Dokploy.
 
 > **Warning:** the seed is idempotent but not neutral: re-running it makes the December 2026 price
 > list the only active one again (follow-up F8). Run it only for the first load unless that is what
