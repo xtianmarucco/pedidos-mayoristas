@@ -11,11 +11,14 @@ interface NavItem {
   readonly label: string;
   /** Shown only to this role (the route is guarded too). */
   readonly role?: UserRole;
+  /** Also active on nested paths (`/customers/new`). */
+  readonly nested?: boolean;
 }
 
 const NAV_ITEMS: ReadonlyArray<NavItem> = [
   { to: "/orders/new", label: "Nuevo pedido" },
   { to: "/orders", label: "Pedidos" },
+  { to: "/customers", label: "Clientes", nested: true },
   { to: "/users", label: "Vendedores", role: "ADMIN" },
 ];
 
@@ -36,7 +39,7 @@ export function AppShell() {
           <p className="text-lg font-bold tracking-wide">GRIDO BARRANQUERAS</p>
           <nav aria-label="Principal" className="flex gap-1">
             {NAV_ITEMS.filter((item) => !item.role || item.role === user.role).map((item) => (
-              <NavLink key={item.to} to={item.to} end className={navLinkClassName}>
+              <NavLink key={item.to} to={item.to} end={!item.nested} className={navLinkClassName}>
                 {item.label}
               </NavLink>
             ))}
