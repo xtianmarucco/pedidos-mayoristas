@@ -52,13 +52,21 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 
 ## Tasks
 
-- [ ] C1 API: shared schemas, list/detail/create/update, admin-only archive/restore, `GET /localities`, tests
+- [x] C1 API: shared schemas, list/detail/create/update, admin-only archive/restore, `GET /localities`, tests
 - [ ] C2 Web: "Clientes" page (list + search + pagination, create/edit form with locality picker, archive/restore for admins), nav entry, tests
 
 ## Progress / evidence
 
-| Task | Route | Commit | Checks | Review |
-| ---- | ----- | ------ | ------ | ------ |
+| Task | Route                                                                  | Commit               | Checks                                                                                                                                                                                                              | Review  |
+| ---- | ---------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| C1   | delegated (writer trigger: 2+ non-trivial files across shared and api) | `6d1bf94`, `f2d2f95` | RED observed (shared 9 failing, router 21 failing) then GREEN; `pnpm typecheck` ok, `pnpm lint` ok, `pnpm test` ok (shared 87, api 188, web 154 + 1 skipped), `test:int` ok (35, fixtures removed), `pnpm build` ok | pending |
+
+## C1 API notes
+
+- `GET /customers?q=&status=&limit=&offset=` serves both the order form and the customers screen. With only `q` it keeps the order-form contract: active customers, name/address search, first 50, `customers` array (the response adds `total`, `limit`, `offset`, `notes`, `archivedAt`, which the web schema ignores).
+- `status` is `active` (default), `archived` or `all`; a seller asking for anything but `active` gets 403. A seller also gets 404 for `GET`/`PATCH` of an archived customer.
+- Archive keeps the first archive date when repeated; restore is idempotent. Unknown `localityId` answers 400 `VALIDATION_ERROR` on `localityId`.
+- `GET /localities` lists localities by name for the picker (new `localities` module).
 
 ## Open assumptions
 
@@ -67,4 +75,4 @@ Out of scope: creating new localities from the app, customer merge/dedupe, impor
 
 ## Next step
 
-C1 on `feat/customers-crud-01-api` with a delegated writer.
+Native review of the C1 commits per RDD, then C2 on `feat/customers-crud-02-web`.
