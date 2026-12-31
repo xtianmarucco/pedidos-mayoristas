@@ -6,6 +6,8 @@ import { LoginPage } from "./features/auth/pages/LoginPage";
 import { RequireRole } from "./features/auth/session/RequireRole";
 import { RequireSession } from "./features/auth/session/RequireSession";
 import { SessionRoot } from "./features/auth/session/SessionRoot";
+import { CustomerFormPage } from "./features/customers/pages/CustomerFormPage";
+import { CustomersPage } from "./features/customers/pages/CustomersPage";
 import { NewOrderPage } from "./features/orders/pages/NewOrderPage";
 import { OrderDetailPage } from "./features/orders/pages/OrderDetailPage";
 import { OrdersPage } from "./features/orders/pages/OrdersPage";
@@ -28,6 +30,9 @@ export const routes: RouteObject[] = [
           { path: "orders", element: <OrdersPage /> },
           { path: "orders/new", element: <NewOrderPage /> },
           { path: "orders/:id", element: <OrderDetailPage /> },
+          { path: "customers", element: <CustomersPage /> },
+          { path: "customers/new", element: <CustomerFormPage mode="create" /> },
+          { path: "customers/:id/edit", element: <CustomerFormPage mode="edit" /> },
           {
             path: "users",
             element: (
